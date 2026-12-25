@@ -107,9 +107,9 @@ passwordless auth setup: Veriqa with just that channel enabled (in Docker, for s
 clients on Python, Node.js, Go, PHP and ASP.NET Core that show the claims after sign-in. The clients are plain OIDC, so the same server works for
 any stack.
 
-- [Login with Telegram — QR code sign-in with no password or SMS](https://github.com/veriqa/telegram-passwordless-login)
-- [WhatsApp login and authentication](https://github.com/veriqa/whatsapp-passwordless-login)
-- [Passwordless email login](https://github.com/veriqa/email-passwordless-login)
+- [Login with Telegram — QR code sign-in with no password or SMS](https://github.com/veriqa/telegram-login-python-php-nodejs)
+- [WhatsApp login and authentication](https://github.com/veriqa/whatsapp-login-nodejs-python-php)
+- [Passwordless email login](https://github.com/veriqa/magic-link-email-login-python-php-nodejs)
 
 The same samples live in this repository under [`samples/quickstart/`](./samples/quickstart/).
 For a deployment, start with the [self-hosted quickstart](https://veriqa.app/docs/quickstart/self-hosted),
@@ -140,7 +140,7 @@ or see [INSTALL.md](./gallery-and-docs/INSTALL.md) for all three ways to deploy.
 - **No frontend SDK.** No Veriqa code in your frontend for sign-in: your application connects to Veriqa as an ordinary OpenID Connect client.
 - **Account recovery.** After "Forgot password", the user recovers access through a linked trusted channel, without a chain of emails and codes.
 - **Less personal data at rest.** Veriqa ships no user directory. The name, phone number and other
-  profile data travel with the sign-in transaction, which lives for minutes, and go into the issued tokens, whose records are deleted after the tokens expire. A permanent store for them exists only if you turn one on. What is stored, where and for how long is covered in [Security and data handling](https://veriqa.app/docs/guides/data-handling).
+  profile data travel with the sign-in transaction, which lives for minutes, and go into the issued tokens, whose records are deleted after the tokens expire. A permanent store for them exists only if you turn one on. An application can get a [pseudonym](https://veriqa.app/docs/guides/data-handling#pseudonyms-in-sub) in `sub` instead of the identifier in the messaging app, and the transactions can be stored encrypted. What is stored, where and for how long is covered in [Security and data handling](https://veriqa.app/docs/guides/data-handling).
 
 ## Use cases
 
@@ -245,7 +245,7 @@ approves them in a messaging app — and, with the audit trail switched on, ever
 The Veriqa times are our own measurements in Telegram, for a sign-in with confirmation; automatic sign-in takes 2.4–3.5 s. In other messaging apps the time may differ, and the 15–30 minutes assume a Telegram bot.
 The source of every figure, what the user does step by step and how the setup was assessed are in
 the [full comparison](https://veriqa.app/docs/concepts/sign-in-comparison). How Veriqa
-fundamentally differs from passkeys, Telegram's own sign-in, SMS codes and the
+fundamentally differs from passkeys, Telegram's own sign-in, SMS codes and other providers'
 device flow is covered [separately](https://veriqa.app/docs/concepts/comparison).
 
 Telegram also has a free sign-in of its own over standard OpenID Connect, with fewer capabilities.
@@ -272,7 +272,7 @@ backend.
   One installation serves many applications, each with its own settings.
 - **Audit trail.** The audit trail is off by default; you switch it on and set
   its rules. Identities are always masked in it, and tokens are written neither to the log nor to the audit trail.
-- **Stack.** .NET 10, shipped as NuGet packages, a Docker image and self-contained archives for
+- **Stack.** .NET, shipped as NuGet packages for .NET 10 and .NET 11, a Docker image and self-contained archives for
   Linux and Windows. Storage in memory, EF Core (PostgreSQL, SQL Server and others) or Redis. The sign-in page is plain JS with a bundled SignalR client: no frameworks, nothing loaded from third-party servers by default. No telemetry and no calls to the vendor: outbound traffic goes only to what you connect — messaging apps, account services, your mail server and your own services.
 - **Security.** The risks of each sign-in method — an infected computer, a phishing site, a hijacked phone number or account, a database leak — are laid out in the
   [risk table](https://veriqa.app/docs/concepts/sign-in-comparison#risks-and-capabilities). What
@@ -307,15 +307,15 @@ Veriqa Cloud, the hosted version, opens soon; its API contract is described in
 
 | Channel | Status | Quickstart repository |
 |---|---|---|
-| Telegram | built in | [telegram-passwordless-login](https://github.com/veriqa/telegram-passwordless-login) |
-| WhatsApp (Meta Cloud API or Twilio) | built in | [whatsapp-passwordless-login](https://github.com/veriqa/whatsapp-passwordless-login) |
-| MAX | built in | [max-passwordless-login](https://github.com/veriqa/max-passwordless-login) |
+| Telegram | built in | [telegram-login-python-php-nodejs](https://github.com/veriqa/telegram-login-python-php-nodejs) |
+| WhatsApp (Meta Cloud API or Twilio) | built in | [whatsapp-login-nodejs-python-php](https://github.com/veriqa/whatsapp-login-nodejs-python-php) |
+| MAX | built in | [max-login-python-php-nodejs](https://github.com/veriqa/max-login-python-php-nodejs) |
 | Instagram | built in — signing in users outside your own team needs access granted by Meta | |
 | Messenger | built in — signing in users outside your own team needs access granted by Meta | |
 | WeChat | built in — needs a verified Service Account | |
 | Viber | built in — tested only against a mock of the Bot API, not verified on the live platform; new bots are issued by Viber on commercial terms ([setup and caveats](https://veriqa.app/docs/guides/channels#viber)) | |
 | Google, Apple, Huawei, Yandex, VK ID and other provider accounts | built in — the `Veriqa.Core.ChannelAdapter.WebProviders` package; each client you register with a provider is a separate channel ([setup](https://veriqa.app/docs/guides/channels#sign-in-with-a-provider-account), [scenario](https://veriqa.app/docs/scenarios/provider-account-sign-in)) | |
-| Email (one-tap email, code from an email and magic link) | built in | [email-passwordless-login](https://github.com/veriqa/email-passwordless-login) |
+| Email (one-tap email, code from an email and magic link) | built in | [magic-link-email-login-python-php-nodejs](https://github.com/veriqa/magic-link-email-login-python-php-nodejs) |
 
 Any other channel — a corporate messaging app, a bot of your own, a regional platform — connects
 as an [HTTP channel](https://veriqa.app/docs/guides/http-channel-adapter) written in any language,
@@ -325,7 +325,7 @@ Microsoft Teams, Discord, Zalo, KakaoTalk and Threema are already implemented an
 `channel-adapters` repository ([source code](https://veriqa.app/source)). The full list, with the
 status and claims of each channel, is in
 [Supported messaging apps](https://veriqa.app/docs/guides/supported-channels) and on the
-[website's channels page](https://veriqa.app/channels). Pseudonymized channel identifiers and the rest of what the next releases bring are described in
+[website's channels page](https://veriqa.app/channels). What the next releases bring is described in
 [Coming next](https://veriqa.app/docs/releases/next).
 
 Email works three ways: the **one-tap email**, a **code from an email** and a **magic link**. You
@@ -355,10 +355,10 @@ issues the tokens depends on how you deploy it:
 No — and this question only concerns embedded mode on .NET. There Veriqa is a connector on top of OpenIddict, which stays the foundation of authentication. In the other modes your application never touches OpenIddict, which runs inside the Veriqa server.
 
 **How does it differ from passkeys, and is it safer?**
-Passkeys are phishing-resistant by design, so they are safer. Veriqa fits where phishing resistance by design isn't required. It also works where cross-device passkeys break: with Bluetooth off, in a VM, over remote desktop.
+Passkeys are phishing-resistant by design, so they are safer. Veriqa fits where phishing resistance by design isn't required. It also works where cross-device passkey sign-in does not: with Bluetooth off, in a VM, in Firefox on Linux and Windows 10, over a remote desktop whose client does not redirect WebAuthn to the user's computer. Which clients do is covered in the [comparison](https://veriqa.app/docs/concepts/comparison#passkeys).
 
 **How does it differ from device flow (RFC 8628)?**
-Veriqa doesn't implement RFC 8628, but it covers the same need: signing in on a computer, a TV or a kiosk from the phone. In device flow the user opens the provider's page on the phone, by typing a code or scanning a QR code, and goes through a full sign-in there. With Veriqa they confirm in a messaging app where they are already signed in. The details are in the [comparison](https://veriqa.app/docs/concepts/comparison#device-flow-rfc-8628).
+Veriqa supports RFC 8628: a TV, a kiosk or another device without a browser gets its tokens with [standard requests](https://veriqa.app/docs/scenarios/smart-tv). What differs is the step on the phone. With other providers the user usually opens the provider's page, by typing a code or scanning a QR code, and goes through a full sign-in there. With Veriqa they confirm in a messaging app where they are already signed in. The details are in the [comparison](https://veriqa.app/docs/concepts/comparison#device-flow-rfc-8628).
 
 **Is the sign-in phishing-resistant?**
 Not fully. A fake site can show the user the real QR code, and if the user confirms, the attacker's

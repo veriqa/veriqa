@@ -105,6 +105,13 @@ public static class CompletionBehaviorConfigKeys
     /// the consumer reads such a result as the action the product ships with
     /// (<see cref="CompletionBehaviorOptions.Action"/> of a default-constructed options object).
     /// </para>
+    /// <para>
+    /// A channel may bring the entry of the core level's map for itself
+    /// (<see cref="ChannelCapabilities.CoreLevelCompletionBehaviorAction"/>): it is not part of this
+    /// declaration, because the declaration is static and the entry belongs to the channels a
+    /// deployment composed. The consumer applies it at the channel's step of the core level, reading
+    /// off the result which step answered (<see cref="ResolvedValue{T}.AddressedDimensions"/>).
+    /// </para>
     /// </summary>
     public static ConfigKey<CompletionBehaviorAction> Action { get; } = Declared
         .Of<CompletionBehaviorAction>("CompletionBehavior.Action")

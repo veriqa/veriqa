@@ -135,18 +135,24 @@ Veriqa.Core.AuthServer.Configuration.LoggingOptionsValidator.Validate(string? na
 Veriqa.Core.AuthServer.Configuration.OidcClientOptions
 Veriqa.Core.AuthServer.Configuration.OidcClientOptions.AllowClientCredentials.get -> bool
 Veriqa.Core.AuthServer.Configuration.OidcClientOptions.AllowClientCredentials.set -> void
+Veriqa.Core.AuthServer.Configuration.OidcClientOptions.AllowDeviceAuthorization.get -> bool
+Veriqa.Core.AuthServer.Configuration.OidcClientOptions.AllowDeviceAuthorization.set -> void
 Veriqa.Core.AuthServer.Configuration.OidcClientOptions.AllowConfirmationTokenGrant.get -> bool
 Veriqa.Core.AuthServer.Configuration.OidcClientOptions.AllowConfirmationTokenGrant.set -> void
 Veriqa.Core.AuthServer.Configuration.OidcClientOptions.AllowIntrospection.get -> bool
 Veriqa.Core.AuthServer.Configuration.OidcClientOptions.AllowIntrospection.set -> void
 Veriqa.Core.AuthServer.Configuration.OidcClientOptions.AllowRefreshTokens.get -> bool
 Veriqa.Core.AuthServer.Configuration.OidcClientOptions.AllowRefreshTokens.set -> void
+Veriqa.Core.AuthServer.Configuration.OidcClientOptions.AllowRevocation.get -> bool
+Veriqa.Core.AuthServer.Configuration.OidcClientOptions.AllowRevocation.set -> void
 Veriqa.Core.AuthServer.Configuration.OidcClientOptions.AllowedRedirectUris.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Veriqa.Core.AuthServer.Configuration.OidcClientOptions.AllowedRedirectUris.set -> void
 Veriqa.Core.AuthServer.Configuration.OidcClientOptions.AllowedScopes.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Veriqa.Core.AuthServer.Configuration.OidcClientOptions.AllowedScopes.set -> void
 Veriqa.Core.AuthServer.Configuration.OidcClientOptions.AllowedUiConfigs.get -> System.Collections.Generic.IReadOnlyList<string!>?
 Veriqa.Core.AuthServer.Configuration.OidcClientOptions.AllowedUiConfigs.set -> void
+Veriqa.Core.AuthServer.Configuration.OidcClientOptions.ApplicationType.get -> string?
+Veriqa.Core.AuthServer.Configuration.OidcClientOptions.ApplicationType.set -> void
 Veriqa.Core.AuthServer.Configuration.OidcClientOptions.ClientId.get -> string!
 Veriqa.Core.AuthServer.Configuration.OidcClientOptions.ClientId.set -> void
 Veriqa.Core.AuthServer.Configuration.OidcClientOptions.ClientSecret.get -> string?
@@ -191,6 +197,8 @@ Veriqa.Core.AuthServer.Configuration.OidcServerOptions.EnableRefreshTokenRotatio
 Veriqa.Core.AuthServer.Configuration.OidcServerOptions.EnableRefreshTokenRotation.set -> void
 Veriqa.Core.AuthServer.Configuration.OidcServerOptions.EnableRevocation.get -> bool
 Veriqa.Core.AuthServer.Configuration.OidcServerOptions.EnableRevocation.set -> void
+Veriqa.Core.AuthServer.Configuration.OidcServerOptions.EnablePushedAuthorization.get -> bool
+Veriqa.Core.AuthServer.Configuration.OidcServerOptions.EnablePushedAuthorization.set -> void
 Veriqa.Core.AuthServer.Configuration.OidcServerOptions.EncryptionCertificateBase64.get -> string?
 Veriqa.Core.AuthServer.Configuration.OidcServerOptions.EncryptionCertificateBase64.set -> void
 Veriqa.Core.AuthServer.Configuration.OidcServerOptions.EncryptionCertificatePassword.get -> string?
@@ -214,6 +222,8 @@ Veriqa.Core.AuthServer.Configuration.OidcServerOptions.TokenPruneIntervalSeconds
 Veriqa.Core.AuthServer.Configuration.OidcServerOptions.TokenPruneIntervalSeconds.set -> void
 Veriqa.Core.AuthServer.Configuration.OidcServerOptions.TokenPruneThresholdSeconds.get -> int
 Veriqa.Core.AuthServer.Configuration.OidcServerOptions.TokenPruneThresholdSeconds.set -> void
+Veriqa.Core.AuthServer.Configuration.OidcServerOptions.TrustedBackchannelNetworks.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Veriqa.Core.AuthServer.Configuration.OidcServerOptions.TrustedBackchannelNetworks.set -> void
 Veriqa.Core.AuthServer.Configuration.OidcServerOptionsValidator
 Veriqa.Core.AuthServer.Configuration.OidcServerOptionsValidator.OidcServerOptionsValidator() -> void
 Veriqa.Core.AuthServer.Configuration.OidcServerOptionsValidator.Validate(string? name, Veriqa.Core.AuthServer.Configuration.OidcServerOptions! options) -> Microsoft.Extensions.Options.ValidateOptionsResult!
@@ -252,6 +262,14 @@ Veriqa.Core.AuthServer.Configuration.RateLimitOptions.HopResolvePermitLimit.get 
 Veriqa.Core.AuthServer.Configuration.RateLimitOptions.HopResolvePermitLimit.set -> void
 Veriqa.Core.AuthServer.Configuration.RateLimitOptions.HopResolveWindowSeconds.get -> int
 Veriqa.Core.AuthServer.Configuration.RateLimitOptions.HopResolveWindowSeconds.set -> void
+Veriqa.Core.AuthServer.Configuration.RateLimitOptions.DeviceAuthorizationPermitLimit.get -> int
+Veriqa.Core.AuthServer.Configuration.RateLimitOptions.DeviceAuthorizationPermitLimit.set -> void
+Veriqa.Core.AuthServer.Configuration.RateLimitOptions.DeviceAuthorizationWindowSeconds.get -> int
+Veriqa.Core.AuthServer.Configuration.RateLimitOptions.DeviceAuthorizationWindowSeconds.set -> void
+Veriqa.Core.AuthServer.Configuration.RateLimitOptions.DeviceVerificationPermitLimit.get -> int
+Veriqa.Core.AuthServer.Configuration.RateLimitOptions.DeviceVerificationPermitLimit.set -> void
+Veriqa.Core.AuthServer.Configuration.RateLimitOptions.DeviceVerificationWindowSeconds.get -> int
+Veriqa.Core.AuthServer.Configuration.RateLimitOptions.DeviceVerificationWindowSeconds.set -> void
 Veriqa.Core.AuthServer.Configuration.RateLimitOptions.HopSignalPermitLimit.get -> int
 Veriqa.Core.AuthServer.Configuration.RateLimitOptions.HopSignalPermitLimit.set -> void
 Veriqa.Core.AuthServer.Configuration.RateLimitOptions.HopSignalWindowSeconds.get -> int
@@ -408,6 +426,8 @@ Veriqa.Core.AuthServer.Hubs.TransactionStatusMessage.CompletionStep.get -> strin
 Veriqa.Core.AuthServer.Hubs.TransactionStatusMessage.CompletionStep.init -> void
 Veriqa.Core.AuthServer.Hubs.TransactionStatusMessage.CompletionSurface.get -> string?
 Veriqa.Core.AuthServer.Hubs.TransactionStatusMessage.CompletionSurface.init -> void
+Veriqa.Core.AuthServer.Hubs.TransactionStatusMessage.ContinuedInLinkTab.get -> bool
+Veriqa.Core.AuthServer.Hubs.TransactionStatusMessage.ContinuedInLinkTab.init -> void
 Veriqa.Core.AuthServer.Hubs.TransactionStatusMessage.ErrorCode.get -> string?
 Veriqa.Core.AuthServer.Hubs.TransactionStatusMessage.ErrorCode.init -> void
 Veriqa.Core.AuthServer.Hubs.TransactionStatusMessage.RedirectUrl.get -> string?
@@ -568,6 +588,10 @@ Veriqa.Core.AuthServer.UI.AuthPageRenderContext.Title.get -> string?
 Veriqa.Core.AuthServer.UI.AuthPageRenderContext.Title.init -> void
 Veriqa.Core.AuthServer.UI.AuthPageRenderContext.TransactionType.get -> string?
 Veriqa.Core.AuthServer.UI.AuthPageRenderContext.TransactionType.init -> void
+Veriqa.Core.AuthServer.UI.AuthPageRenderContext.EmailLoginHint.get -> string?
+Veriqa.Core.AuthServer.UI.AuthPageRenderContext.EmailLoginHint.init -> void
+Veriqa.Core.AuthServer.UI.AuthPageRenderContext.LoginHintTrusted.get -> bool
+Veriqa.Core.AuthServer.UI.AuthPageRenderContext.LoginHintTrusted.init -> void
 Veriqa.Core.AuthServer.UI.AuthPageRenderContext.UnifiedQrCodeBase64.get -> string?
 Veriqa.Core.AuthServer.UI.AuthPageRenderContext.UnifiedQrCodeBase64.init -> void
 Veriqa.Core.AuthServer.UI.AuthPageRenderContext.UnifiedQrExpiresAt.get -> System.DateTimeOffset?
@@ -735,6 +759,8 @@ const Veriqa.Core.AuthServer.Configuration.RateLimitOptions.CallbackPolicyName =
 const Veriqa.Core.AuthServer.Configuration.RateLimitOptions.ConfirmationCreatePolicyName = "confirmation-create" -> string!
 const Veriqa.Core.AuthServer.Configuration.RateLimitOptions.ConfirmationPagesPolicyName = "confirmation-pages" -> string!
 const Veriqa.Core.AuthServer.Configuration.RateLimitOptions.HopResolvePolicyName = "hop-resolve" -> string!
+const Veriqa.Core.AuthServer.Configuration.RateLimitOptions.DeviceAuthorizationPolicyName = "device-authorization" -> string!
+const Veriqa.Core.AuthServer.Configuration.RateLimitOptions.DeviceVerificationPolicyName = "device-verification" -> string!
 const Veriqa.Core.AuthServer.Configuration.RateLimitOptions.HopSignalPolicyName = "hop-signal" -> string!
 const Veriqa.Core.AuthServer.Configuration.RateLimitOptions.ConfirmationResultPolicyName = "confirmation-result" -> string!
 const Veriqa.Core.AuthServer.Configuration.RateLimitOptions.EmailStartPolicyName = "email-start" -> string!
@@ -754,6 +780,7 @@ const Veriqa.Core.AuthServer.Configuration.VeriqaOptions.SectionName = "Veriqa" 
 const Veriqa.Core.AuthServer.Constants.AuthPageConstants.HtmlContentType = "text/html" -> string!
 const Veriqa.Core.AuthServer.Constants.AuthPageConstants.PngDataUriPrefix = "data:image/png;base64," -> string!
 const Veriqa.Core.AuthServer.Constants.AuthPageConstants.QrCodeImgAttributeSizePx = 220 -> int
+const Veriqa.Core.AuthServer.Constants.AuthPageConstants.TransactionTenantItemKey = "Veriqa.AuthPage.TransactionTenant" -> string!
 const Veriqa.Core.AuthServer.Constants.AuthPageConstants.TransactionUiLocaleItemKey = "Veriqa.AuthPage.TransactionUiLocale" -> string!
 const Veriqa.Core.AuthServer.Constants.ChannelDisplayErrorCodes.NoChannelsAvailable = "no_channels_available" -> string!
 const Veriqa.Core.AuthServer.Constants.ClientCompatibilityProfiles.MoodleAuthOidc = "moodle-auth-oidc" -> string!
@@ -796,6 +823,8 @@ const Veriqa.Core.AuthServer.Constants.OidcConstants.AcrValuesChannelPrefix = "c
 const Veriqa.Core.AuthServer.Constants.OidcConstants.AuthCookieExpireMinutes = 5 -> int
 const Veriqa.Core.AuthServer.Constants.OidcConstants.AuthCookieName = "veriqa_auth" -> string!
 const Veriqa.Core.AuthServer.Constants.OidcConstants.BrowserNonceCookieName = "veriqa_browser_nonce" -> string!
+const Veriqa.Core.AuthServer.Constants.OidcConstants.EmailLinkTabCookieName = "veriqa_email_link_nonce" -> string!
+const Veriqa.Core.AuthServer.Constants.OidcConstants.DirectChannelParameterName = "direct_channel" -> string!
 const Veriqa.Core.AuthServer.Constants.OidcConstants.CookieAuthScheme = "Veriqa.Cookie" -> string!
 const Veriqa.Core.AuthServer.Constants.OidcConstants.InMemoryDatabaseName = "VeriqaOpenIddict" -> string!
 const Veriqa.Core.AuthServer.Constants.OidcConstants.OpenIddictInternalClaimPrefix = "oi_" -> string!
@@ -812,7 +841,10 @@ const Veriqa.Core.AuthServer.Constants.OidcEndpoints.AuthorizeCallbackConfirm = 
 const Veriqa.Core.AuthServer.Constants.OidcEndpoints.AuthorizeCallbackDecline = "/connect/authorize/callback/decline" -> string!
 const Veriqa.Core.AuthServer.Constants.OidcEndpoints.ClaimCompletionFormPage = "/auth/claims" -> string!
 const Veriqa.Core.AuthServer.Constants.OidcEndpoints.ConfirmationTransaction = "/api/transaction/confirmation" -> string!
+const Veriqa.Core.AuthServer.Constants.OidcEndpoints.DeviceAuthorization = "/connect/device" -> string!
+const Veriqa.Core.AuthServer.Constants.OidcEndpoints.DeviceVerification = "/auth/device" -> string!
 const Veriqa.Core.AuthServer.Constants.OidcEndpoints.Introspect = "/connect/introspect" -> string!
+const Veriqa.Core.AuthServer.Constants.OidcEndpoints.PushedAuthorization = "/connect/par" -> string!
 const Veriqa.Core.AuthServer.Constants.OidcEndpoints.Revoke = "/connect/revoke" -> string!
 const Veriqa.Core.AuthServer.Constants.OidcEndpoints.Token = "/connect/token" -> string!
 const Veriqa.Core.AuthServer.Constants.OidcEndpoints.TransactionCancel = "/auth/transaction/cancel" -> string!
@@ -829,6 +861,9 @@ const Veriqa.Core.AuthServer.Constants.OidcErrorCodes.ClientSeedingFailed = "cli
 const Veriqa.Core.AuthServer.Constants.OidcErrorCodes.NoChannelForRequiredPhone = "no_channel_for_required_phone" -> string!
 const Veriqa.Core.AuthServer.Constants.OidcErrorCodes.OidcRequestInvalid = "oidc_request_invalid" -> string!
 const Veriqa.Core.AuthServer.Constants.OidcErrorCodes.PkceRequired = "pkce_required" -> string!
+const Veriqa.Core.AuthServer.Constants.OidcErrorCodes.SubjectPseudonymCalculationFailed = "subject_pseudonym_calculation_failed" -> string!
+const Veriqa.Core.AuthServer.Constants.OidcErrorCodes.SubjectPseudonymKeyMissing = "subject_pseudonym_key_missing" -> string!
+const Veriqa.Core.AuthServer.Constants.OidcErrorCodes.SubjectPseudonymSettingsInvalid = "subject_pseudonym_settings_invalid" -> string!
 const Veriqa.Core.AuthServer.Constants.OidcErrorCodes.TransactionCreationFailed = "transaction_creation_failed" -> string!
 const Veriqa.Core.AuthServer.Constants.OidcErrorCodes.TransactionNotCompleted = "transaction_not_completed" -> string!
 const Veriqa.Core.AuthServer.Constants.OidcErrorCodes.TransactionNotFound = "transaction_not_found" -> string!
@@ -890,6 +925,7 @@ static Veriqa.Core.AuthServer.Configuration.Resolution.AuthServerConfigKeys.Clai
 static Veriqa.Core.AuthServer.Configuration.Resolution.AuthServerConfigKeys.DefaultTimeZone.get -> Veriqa.Core.Configuration.ConfigKey<string?>!
 static Veriqa.Core.AuthServer.Configuration.Resolution.AuthServerConfigKeys.EnableRefreshTokenRotation.get -> Veriqa.Core.Configuration.ConfigKey<bool>!
 static Veriqa.Core.AuthServer.Configuration.Resolution.AuthServerConfigKeys.EnableRevocation.get -> Veriqa.Core.Configuration.ConfigKey<bool>!
+static Veriqa.Core.AuthServer.Configuration.Resolution.AuthServerConfigKeys.EnablePushedAuthorization.get -> Veriqa.Core.Configuration.ConfigKey<bool>!
 static Veriqa.Core.AuthServer.Configuration.Resolution.AuthServerConfigKeys.Issuer.get -> Veriqa.Core.Configuration.ConfigKey<string?>!
 static Veriqa.Core.AuthServer.Configuration.Resolution.AuthServerConfigKeys.PageChannelDisplayMode.get -> Veriqa.Core.Configuration.ConfigKey<Veriqa.Core.AuthServer.Configuration.Enums.ChannelDisplayMode>!
 static Veriqa.Core.AuthServer.Configuration.Resolution.AuthServerConfigKeys.PageChannelLayout.get -> Veriqa.Core.Configuration.ConfigKey<Veriqa.Core.AuthServer.Configuration.Enums.ChannelLayout>!
@@ -909,6 +945,7 @@ static Veriqa.Core.AuthServer.Configuration.Resolution.AuthServerConfigKeys.Refr
 static Veriqa.Core.AuthServer.Configuration.Resolution.AuthServerConfigKeys.RememberChannelCheckbox.get -> Veriqa.Core.Configuration.ConfigKey<bool>!
 static Veriqa.Core.AuthServer.Configuration.Resolution.AuthServerConfigKeys.RememberChannelHint.get -> Veriqa.Core.Configuration.ConfigKey<bool>!
 static Veriqa.Core.AuthServer.Configuration.Resolution.AuthServerConfigKeys.TransactionTtlSeconds.get -> Veriqa.Core.Configuration.ConfigKey<int>!
+static Veriqa.Core.AuthServer.Configuration.Resolution.AuthServerConfigKeys.TrustedBackchannelNetworks.get -> Veriqa.Core.Configuration.ConfigKey<System.Collections.Generic.IReadOnlyList<string!>!>!
 static Veriqa.Core.AuthServer.Configuration.Resolution.AuthServerConfigKeys.UiConfigSelectorAssigned.get -> Veriqa.Core.Configuration.ConfigKey<bool>!
 static Veriqa.Core.AuthServer.Configuration.Resolution.ConfirmationSubjectDisplayConfigKeys.Catalog.get -> Veriqa.Core.Configuration.ConfigKeyCatalog!
 static Veriqa.Core.AuthServer.Configuration.Resolution.ConfirmationSubjectDisplayConfigKeys.Surfaces.get -> Veriqa.Core.Configuration.ConfigKey<System.Collections.Generic.IReadOnlyCollection<Veriqa.Core.AuthServer.Configuration.Enums.ConfirmationSubjectSurface>!>!
@@ -942,6 +979,10 @@ static Veriqa.Core.AuthServer.Configuration.Resolution.RateLimitConfigKeys.Confi
 static Veriqa.Core.AuthServer.Configuration.Resolution.RateLimitConfigKeys.ConfirmationPagesWindowSeconds.get -> Veriqa.Core.Configuration.ConfigKey<int>!
 static Veriqa.Core.AuthServer.Configuration.Resolution.RateLimitConfigKeys.HopResolvePermitLimit.get -> Veriqa.Core.Configuration.ConfigKey<int>!
 static Veriqa.Core.AuthServer.Configuration.Resolution.RateLimitConfigKeys.HopResolveWindowSeconds.get -> Veriqa.Core.Configuration.ConfigKey<int>!
+static Veriqa.Core.AuthServer.Configuration.Resolution.RateLimitConfigKeys.DeviceAuthorizationPermitLimit.get -> Veriqa.Core.Configuration.ConfigKey<int>!
+static Veriqa.Core.AuthServer.Configuration.Resolution.RateLimitConfigKeys.DeviceAuthorizationWindowSeconds.get -> Veriqa.Core.Configuration.ConfigKey<int>!
+static Veriqa.Core.AuthServer.Configuration.Resolution.RateLimitConfigKeys.DeviceVerificationPermitLimit.get -> Veriqa.Core.Configuration.ConfigKey<int>!
+static Veriqa.Core.AuthServer.Configuration.Resolution.RateLimitConfigKeys.DeviceVerificationWindowSeconds.get -> Veriqa.Core.Configuration.ConfigKey<int>!
 static Veriqa.Core.AuthServer.Configuration.Resolution.RateLimitConfigKeys.HopSignalPermitLimit.get -> Veriqa.Core.Configuration.ConfigKey<int>!
 static Veriqa.Core.AuthServer.Configuration.Resolution.RateLimitConfigKeys.HopSignalWindowSeconds.get -> Veriqa.Core.Configuration.ConfigKey<int>!
 static Veriqa.Core.AuthServer.Configuration.Resolution.RateLimitConfigKeys.ConfirmationResultPermitLimit.get -> Veriqa.Core.Configuration.ConfigKey<int>!
@@ -1030,7 +1071,7 @@ Veriqa.Core.AuthServer.Configuration.OidcClientOptions.ClaimCompletionFormEnable
 Veriqa.Core.AuthServer.Configuration.OidcClientOptions.ClaimCompletionFormEnabled.set -> void
 Veriqa.Core.AuthServer.Configuration.OidcClientOptions.RequirePhone.get -> bool?
 Veriqa.Core.AuthServer.Configuration.OidcClientOptions.RequirePhone.set -> void
-Veriqa.Core.AuthServer.Configuration.OidcClientsOptionsPostConfigure.OidcClientsOptionsPostConfigure(Microsoft.Extensions.Hosting.IHostApplicationLifetime! lifetime, Microsoft.Extensions.Logging.ILogger<Veriqa.Core.AuthServer.Configuration.OidcClientsOptionsPostConfigure!>! logger, Microsoft.Extensions.Options.IOptions<Veriqa.Core.AuthServer.Configuration.ScopesClaimsOptions!>! scopesClaims) -> void
+Veriqa.Core.AuthServer.Configuration.OidcClientsOptionsPostConfigure.OidcClientsOptionsPostConfigure(Microsoft.Extensions.Configuration.IConfiguration! configuration, Microsoft.Extensions.Options.IOptions<Veriqa.Core.AuthServer.Configuration.ScopesClaimsOptions!>! scopesClaims) -> void
 Veriqa.Core.AuthServer.Configuration.OidcClientsOptionsValidator.OidcClientsOptionsValidator(Microsoft.Extensions.Options.IOptions<Veriqa.Core.AuthServer.Configuration.ScopesClaimsOptions!>! scopesClaims) -> void
 Veriqa.Core.AuthServer.Configuration.Resolution.ScopesClaimsConfigKeys
 const Veriqa.Core.AuthServer.Configuration.ClaimCompletionDefinition.DefaultMaxLength = 256 -> int

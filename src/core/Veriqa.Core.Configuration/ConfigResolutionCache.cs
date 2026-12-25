@@ -25,18 +25,23 @@ namespace Veriqa.Core.Configuration;
 internal sealed class ConfigResolutionCache : IConfigResolutionCache
 {
     /// <summary>
-    /// A value read successfully at some level, kept for the case where a later read fails.
-    /// The value is stored untyped — the store spans keys of every value type — and is cast back
-    /// against the key's type parameter on retrieval; the store is internal to the mechanism, so no
-    /// untyped member reaches a public contract.
+    /// A successful read of some level, kept for the case where a later read fails: the value, or the
+    /// fact that the level stated none. The value is stored untyped — the store spans keys of every
+    /// value type — and is cast back against the key's type parameter on retrieval; the store is
+    /// internal to the mechanism, so no untyped member reaches a public contract.
     /// </summary>
-    private sealed record LastGoodEntry(object? Value, bool DeclaresGate, long TimestampTicks, long Sequence);
+    private sealed record LastGoodEntry(
+        bool HasValue,
+        object? Value,
+        bool DeclaresGate,
+        long TimestampTicks,
+        long Sequence);
 
     /// <summary>Size of one fresh entry: a single value, counted one apiece rather than measured.</summary>
     private const long FreshEntrySize = 1;
 
     /// <summary>
-    /// Last successfully read values by composite entry key.
+    /// Last successful reads by composite entry key.
     /// </summary>
     private readonly ConcurrentDictionary<string, LastGoodEntry> _lastGood = new(StringComparer.Ordinal);
 
@@ -162,16 +167,7 @@ internal sealed class ConfigResolutionCache : IConfigResolutionCache
         return ValueTask.FromResult(true);
     }
 
-    /// <summary>
-    /// Remembers a value successfully read at a level, so a later failed read of the same level can
-    /// still answer.
-    /// </summary>
-    /// <typeparam name="T">Type of the setting value.</typeparam>
-    /// <param name="key">Composite key of the entry.</param>
-    /// <param name="isSecret">The value of the setting is a secret.</param>
-    /// <param name="layer">Value read at the level.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The value that was remembered.</returns>
+    /// <inheritdoc />
     public ValueTask<LayerValue<T>> StoreLastGoodAsync<T>(
         ConfigCacheKey key,
         bool isSecret,
@@ -180,6 +176,7 @@ internal sealed class ConfigResolutionCache : IConfigResolutionCache
     {
         var entryKey = key.ToString();
         var entry = new LastGoodEntry(
+            layer.HasValue,
             layer.Value,
             layer.DeclaresGate,
             _timeProvider.GetUtcNow().UtcTicks,
@@ -204,9 +201,22 @@ internal sealed class ConfigResolutionCache : IConfigResolutionCache
         return ValueTask.FromResult(layer);
     }
 
+    /// <inheritdoc />
+    public ValueTask<LayerValue<T>> GetLastGoodOrNoneAsync<T>(
+        ConfigCacheKey key,
+        bool isSecret,
+        CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult(FindLastRead<T>(key, isSecret) ?? LayerValue<T>.None);
+
+    /// <inheritdoc />
+    public ValueTask<LayerValue<T>?> GetLastReadAsync<T>(
+        ConfigCacheKey key,
+        bool isSecret,
+        CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult(FindLastRead<T>(key, isSecret));
+
     /// <summary>
-    /// Returns the last value successfully read at the level, or <see cref="LayerValue{T}.None"/> when
-    /// there is none (or when a secret's last-good value has outlived its maximum age).
+    /// Finds the last successful read of a level in one access to the store.
     /// <para>
     /// A degraded level never reports an OPEN gate: when the failing level used to state a gate of its
     /// own, the gate comes back CLOSED (CFG-212 — degradation must not weaken protection); when it
@@ -216,18 +226,16 @@ internal sealed class ConfigResolutionCache : IConfigResolutionCache
     /// <typeparam name="T">Type of the setting value.</typeparam>
     /// <param name="key">Composite key of the entry.</param>
     /// <param name="isSecret">The value of the setting is a secret.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Degraded level value, or None.</returns>
-    public ValueTask<LayerValue<T>> GetLastGoodOrNoneAsync<T>(
-        ConfigCacheKey key,
-        bool isSecret,
-        CancellationToken cancellationToken = default)
+    /// <returns>
+    /// Degraded level value, or None when the level stated nothing; null — no usable entry is kept.
+    /// </returns>
+    private LayerValue<T>? FindLastRead<T>(ConfigCacheKey key, bool isSecret)
     {
         var entryKey = key.ToString();
 
         if (!_lastGood.TryGetValue(entryKey, out var entry))
         {
-            return ValueTask.FromResult(LayerValue<T>.None);
+            return null;
         }
 
         if (isSecret && IsOlderThanSecretMaxAge(entry))
@@ -239,19 +247,24 @@ internal sealed class ConfigResolutionCache : IConfigResolutionCache
                 "Configuration entry {ConfigEntry}: the last valid value is older than the maximum age of a secret and is not served.",
                 entryKey);
 
-            return ValueTask.FromResult(LayerValue<T>.None);
+            return null;
+        }
+
+        if (!entry.HasValue)
+        {
+            return LayerValue<T>.None;
         }
 
         if (entry.Value is not T typed)
         {
             // A null value is legitimate for reference and nullable types; anything else means the
             // entry does not belong to this key's type and is not usable.
-            return ValueTask.FromResult(entry.Value is null
+            return entry.Value is null
                 ? Project<T>(default!, entry.DeclaresGate)
-                : LayerValue<T>.None);
+                : null;
         }
 
-        return ValueTask.FromResult(Project(typed, entry.DeclaresGate));
+        return Project(typed, entry.DeclaresGate);
     }
 
     /// <summary>

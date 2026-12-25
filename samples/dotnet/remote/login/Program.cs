@@ -71,10 +71,11 @@ app.UseAuthorization();
 
 // region:snippet-routing
 // Login scenario: after signing in via a trusted channel, "Hello, {name}!" is displayed.
-// The name is taken from claims issued by the external Veriqa issuer.
+// The name is taken from claims issued by the external Veriqa issuer; it is absent when the channel
+// gave none.
 app.MapGet("/", (ClaimsPrincipal user) =>
     user.Identity?.IsAuthenticated is true
-        ? Results.Text($"Hello, {user.Identity.Name}!")
+        ? Results.Text($"Hello, {user.Identity.Name ?? "user"}!")
         : Results.Challenge());
 
 // Where the handler sends a user who did not go through with the sign-in (AccessDeniedPath above).

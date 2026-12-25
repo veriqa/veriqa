@@ -27,8 +27,9 @@ package has no protocol code of its own. One client registration is one channel 
 choose, so two clients of Google are two channels.
 
 A provider has no chat, so the package draws a page on the phone that plays the part of one: it
-shows the question Veriqa asks with **Yes** and **No**, the messages Veriqa sends after the sign-in
-(a welcome message, a menu, a redirect button, a link to the claims completion form) and the outcome.
+shows the question Veriqa asks with **Yes** and **No**, a link to the claims completion form when
+Veriqa needs more claims, and the outcome. The channel performs no action after the sign-in: a
+welcome message, a menu or a redirect button set for it is not sent.
 The page is the same for a sign-in and for a confirmation.
 
 The package is not part of the `Veriqa.Core.BaseChannels` metapackage. The standard Veriqa host
@@ -100,7 +101,7 @@ letter, up to 64 characters. It cannot be the name of a channel shipped with Ver
 | `WebProvider:ConfirmSlider` | no, `Mobile` by default | How the user answers Yes on the phone page: `Mobile` shows a slider the user drags to the end on a touch screen and two buttons in other browsers, `Everywhere` shows the slider in every browser, `Off` shows two buttons. In every mode, No is a button and has the focus when the page opens; without JavaScript the page shows two buttons |
 | `WebProvider:PhoneNumber:…` | no | Where the phone number is in the provider's answer: `Acquisition` (`Automatic`), `Proof` (`Proven` or `NotProven`), `Claim` (the path of the number, `phone_number` by default), `VerifiedClaim` and `Scopes` — see [Phone number and other claims](#phone-number-and-other-claims) |
 | `WebProvider:Email:Proof` | no, `NotProven` by default | `Proven` — every email the provider returns is taken as verified unless the provider states `email_verified: false`; see [Verified email](#verified-email) |
-| `WebProvider:Claims` | no | Further claims from the provider's answer: a list of `Source` (the path of the value), `Claim` (the claim Veriqa issues) and `Scopes` |
+| `WebProvider:Claims` | no | Profile fields and further claims from the provider's answer: a list of `Source` (the path of the value), `Claim` (the profile field it fills or the claim Veriqa issues) and `Scopes` — see [Phone number and other claims](#phone-number-and-other-claims) |
 
 The host does not start, and the message names the key, when an enabled channel has no `Provider`,
 `ClientId` or `PublicBaseUrl`; when the provider name is unknown; when `PublicBaseUrl` is not an
@@ -108,8 +109,9 @@ absolute `https` address or carries a query; when a `Settings` name is unknown t
 refused; when OpenIddict refuses the registration (Apple without `TeamId`); when Apple has no
 `SigningKey` or `SigningKeyId`, or another provider has either; when `PhoneNumber:Acquisition` names anything but
 `Automatic`, or `Proof` is `Proven` without it; when `Email:Proof` is neither `Proven` nor `NotProven`; when `ConfirmSlider` is not `Off`, `Mobile` or `Everywhere`; when a path in `PhoneNumber` or `Claims` is malformed;
-when a `Claims` entry has no `Source` or `Claim`, names a claim the channel may not issue, or names one
-another entry names; when the channel name breaks the rule above; and when one section carries both
+when a `Claims` entry has no `Source` or `Claim`, names a claim the channel may not issue (`email`,
+`phone_number`, or a profile field in another letter case such as `Name`), or names one another entry
+names; when the channel name breaks the rule above; and when one section carries both
 `Http` and `WebProvider`.
 
 A disabled channel has no OpenIddict registration, no routes and no adapter.
@@ -132,7 +134,7 @@ starts the sign-in at the provider, is `{PublicBaseUrl}/auth/web-provider/{chann
 | `Google` | `email`, `profile` | `Prompt`: `select_account` shows the account chooser on every sign-in | identifier, name, first and last name, email, avatar, locale | the `email_verified` claim of the ID token | [Google: OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect) |
 | `Apple` | `email` | `TeamId` (required); the key goes into `SigningKey` and `SigningKeyId` | identifier, email | the `email_verified` claim of the ID token | [Apple: request an authorization](https://developer.apple.com/documentation/signinwithapple/incorporating-sign-in-with-apple-into-other-platforms) |
 | `Huawei` | `email` | `Display`: `touch` adjusts the provider page to a phone | identifier, name (`display_name` of the ID token), email | the `email_verified` claim of the ID token, when it carries one; without it, `true` with `Email:Proof: Proven` | [Huawei: obtaining an access token](https://developer.huawei.com/consumer/en/doc/HMSCore-Guides/web-get-access-token-0000001050048946) |
-| `Yandex` | none: the access rights (email address; name; profile picture) are chosen when you register the app in Yandex ID | `DeviceId`, `DeviceName`, optional | identifier (`id`), name (`display_name`), first and last name, email (`default_email`) | not stated by Yandex: unknown; `true` with `Email:Proof: Proven` | [Yandex ID: user information](https://yandex.ru/dev/id/doc/en/user-information) |
+| `Yandex` | none while the channel asks for no right on demand: the access rights (email address; name; profile picture) are chosen when you register the app in Yandex ID. `login:email`, `login:info` (and `login:avatar` when ticked) once a `PhoneNumber` or `Claims` block has scopes — see [Phone number and other claims](#phone-number-and-other-claims) | `DeviceId`, `DeviceName`, optional | identifier (`id`), name (`display_name`), first and last name, email (`default_email`) | not stated by Yandex: unknown; `true` with `Email:Proof: Proven` | [Yandex ID: user information](https://yandex.ru/dev/id/doc/en/user-information) |
 | `VkId` | `email` | none | identifier (`user_id`), first and last name, avatar, email | not stated by VK ID: unknown; `true` with `Email:Proof: Proven` | [VK ID: API description](https://id.vk.ru/about/business/go/docs/en/vkid/latest/vk-id/connection/api-integration/api-description) |
 
 Without added scopes OpenIddict requests only `openid` from an OpenID Connect provider, so Google
@@ -147,7 +149,9 @@ a sign-in where the number is optional completes without it.
 ## Phone number and other claims
 
 None of the five providers has a built-in mapping: the phone number and further claims are taken only
-where the section points.
+where the section points. The channel takes the profile fields on its own: the name from the standard
+`name` claim and, without it, from the provider's own field OpenIddict reads (for Discord and Reddit
+that is the login); the username only from the standard `preferred_username` claim.
 
 - `PhoneNumber` states the path of the number in the provider's answer: the field name, then the
   fields of the JSON object in it, separated by dots (`default_phone.number` for Yandex). With
@@ -155,11 +159,24 @@ where the section points.
   sign-in that requires one. The number is converted to E.164; `Proof: Proven` makes it verified unless
   the provider states `false` at `VerifiedClaim`. The scopes of the block are requested from the
   provider only when the sign-in requires the number or asks for it as optional.
-- `Claims` maps a value of the answer to a claim Veriqa issues: one of the standard profile claims
-  `birthdate`, `gender`, `middle_name`, `nickname`, `profile`, `website`, or a name prefixed with
-  `{channel}_`. The scopes of an entry are requested when the sign-in has a requirement to its claim:
+- `Claims` maps a value of the answer to a profile field or to a claim Veriqa issues. A profile field
+  is `name`, `given_name`, `family_name`, `preferred_username`, `picture` or `locale`: the entry fills
+  it, and its value takes precedence over the one the channel takes on its own —
+  `{ "Source": "login", "Claim": "preferred_username" }` puts the GitHub login into
+  `preferred_username`. Without a value at the path, with an empty one, an object or an array, the field is filled
+  as without the entry; `picture` takes only an absolute `https` address. A further claim is one of the
+  standard profile claims `birthdate`, `gender`, `middle_name`, `nickname`, `profile`, `website`, or a
+  name prefixed with `{channel}_`. The channel takes `email` on its own, and the phone number through
+  `PhoneNumber`. The scopes of an entry are requested when the sign-in has a requirement to its claim:
   the claim is declared by a row of `Veriqa:ScopesClaims` under a scope the relying party receives
-  (`nickname` belongs to `profile` without a row).
+  (`nickname` and the profile fields other than `picture` belong to `profile` without a row, `picture`
+  to `avatar`).
+
+Yandex treats a request without `scope` as a request for every right ticked in the app and shows
+them all on its consent screen. So once a block has scopes, a Yandex channel needs base `Scopes` —
+`login:email`, `login:info` (and `login:avatar` when ticked); without them the right of the block,
+such as the phone number, is granted on every sign-in, not only when it is needed. Every right in
+the base list must be ticked in the Yandex app, otherwise Yandex rejects the request.
 
 An example for Yandex ID with the phone number and the date of birth is in
 [Channel setup](https://veriqa.app/docs/guides/channels#phone-number-and-other-claims-from-the-provider).
@@ -240,8 +257,9 @@ completed transaction is kept.
   ([Apple: private email relay service](https://developer.apple.com/documentation/signinwithapple/communicating-using-the-private-email-relay-service)).
   Treat it as a contact address, not as an identifier.
 - **Apple: no name.** Apple sends the name in a separate `user` field of the first authorization
-  response rather than in the ID token, and the user identity does not take it. The display name of an
-  Apple user is their email address.
+  response rather than in the ID token, and the user identity does not take it. An Apple user signs in
+  without the `name` claim; if your application needs the name, have the claims completion form ask
+  for it.
 
 ## License
 

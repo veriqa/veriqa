@@ -8,11 +8,15 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 using Veriqa.Core.ChannelAdapter.Abstractions;
+using Veriqa.Core.ChannelAdapter.ClaimCompletion;
 using Veriqa.Core.ChannelAdapter.Constants;
 using Veriqa.Core.ChannelAdapter.Domain;
+using Veriqa.Core.ChannelAdapter.Email.Abstractions;
 using Veriqa.Core.ChannelAdapter.Email.Configuration;
 using Veriqa.Core.ChannelAdapter.Email.Constants;
+using Veriqa.Core.ChannelAdapter.Email.Domain;
 using Veriqa.Core.ChannelAdapter.Email.Services;
+using Veriqa.Core.ChannelAdapter.Email.Templates;
 using Veriqa.Core.ChannelAdapter.MultiTenancy;
 using Veriqa.Core.Configuration;
 using Veriqa.Core.ChannelAdapter.Pipeline;
@@ -28,13 +32,16 @@ namespace Veriqa.Core.ChannelAdapter.Email;
 /// Supports the Pull mode (magic link) and the Push mode (the one-tap email).
 /// Email login and confirmation are delivered through the dedicated email endpoints
 /// (EmailAuthEndpoints/EmailPushEndpoints); the push/webhook SPI methods below are deliberate
-/// stubs because they are not on the Email delivery path. It also answers
+/// stubs because they are not on the Email delivery path. A message the core sends into the channel
+/// — the post-completion action of a sign-in — goes out as a mail of its own. It also answers
 /// <see cref="IEmailPullAvailability"/>, so that the sign-in window offers the address form only where the
 /// Pull start serves it, <see cref="IEmailPullMethods"/>, so that the form names its button by what the mail
-/// carries and asks for the code of a mail that carries one, and <see cref="IEmailPushAvailability"/>, so that
-/// the report of the start knows whether a hop URL of the channel is issued at all.
+/// carries and asks for the code of a mail that carries one, <see cref="IEmailPushAvailability"/>, so that
+/// the report of the start knows whether a hop URL of the channel is issued at all, and
+/// <see cref="IEmailLoginHint"/>, so that the address form is filled with the address the relying party named.
 /// </summary>
-internal sealed class EmailChannelAdapter : IChannelAdapter, IEmailPullAvailability, IEmailPullMethods, IEmailPushAvailability
+internal sealed class EmailChannelAdapter
+    : IChannelAdapter, IEmailPullAvailability, IEmailPullMethods, IEmailPushAvailability, IEmailLoginHint
 {
     /// <summary>
     /// Global Email settings — read per operation and only for core-owned fields: the
@@ -93,6 +100,12 @@ internal sealed class EmailChannelAdapter : IChannelAdapter, IEmailPullAvailabil
     private readonly TimeProvider _timeProvider;
 
     /// <summary>
+    /// The delivery provider the mails of the post-completion action go through; null — the host
+    /// registered none (Outbound.Provider = Custom without a sender), and such a mail is refused.
+    /// </summary>
+    private readonly IEmailOutboundSender? _sender;
+
+    /// <summary>
     /// A fault of the Push sign-in mail that is a state of the configuration, not an event of a request.
     /// </summary>
     private enum PushMailConfigurationFault
@@ -132,6 +145,7 @@ internal sealed class EmailChannelAdapter : IChannelAdapter, IEmailPullAvailabil
     /// <param name="promptLocalizer">Channel message localizer (subject and body of the Push mail).</param>
     /// <param name="messageTemplates">Accessor of the channel message templates of this adapter.</param>
     /// <param name="timeProvider">Time provider.</param>
+    /// <param name="senders">Registrations of the delivery provider; the last one is used, none is allowed.</param>
     public EmailChannelAdapter(
         IOptionsMonitor<EmailOptions> options,
         IConfigurationResolver resolver,
@@ -141,8 +155,11 @@ internal sealed class EmailChannelAdapter : IChannelAdapter, IEmailPullAvailabil
         DeepLinkPrefillContextReader prefillContextReader,
         IConfirmationPromptLocalizer promptLocalizer,
         IChannelMessageTemplates messageTemplates,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        IEnumerable<IEmailOutboundSender> senders)
     {
+        ArgumentNullException.ThrowIfNull(senders);
+
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
         _signInModes = signInModes ?? throw new ArgumentNullException(nameof(signInModes));
@@ -152,6 +169,10 @@ internal sealed class EmailChannelAdapter : IChannelAdapter, IEmailPullAvailabil
         _promptLocalizer = promptLocalizer ?? throw new ArgumentNullException(nameof(promptLocalizer));
         _messageTemplates = messageTemplates ?? throw new ArgumentNullException(nameof(messageTemplates));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+
+        // With Outbound.Provider = Custom the host registers the sender itself; a host that did not
+        // leaves the mails of the post-completion action unsendable rather than this adapter unresolvable.
+        _sender = senders.LastOrDefault();
     }
 
     /// <inheritdoc />
@@ -163,14 +184,31 @@ internal sealed class EmailChannelAdapter : IChannelAdapter, IEmailPullAvailabil
     /// default) and the core asks on its own page; a sent letter cannot be updated; and the channel
     /// shows no terminal status of its own — the confirm page does that. Declaring the last fact
     /// replaces the former pair of no-op "successes", so the core simply does not call what this
-    /// channel cannot do. Truly immutable sets.
+    /// channel cannot do. After a sign-in the channel sends a welcome mail or a mail with the link of
+    /// the redirect (SPEC-016 EM-220); a menu is not declared, because a mail has no way back
+    /// for the items whose press is callback data. At the core level Email performs nothing after a
+    /// sign-in unless the core configuration names it in its per-channel map: the plain action of the
+    /// core level does not reach a sign-in by mail, while a tenant or an application stating an action
+    /// does (SPEC-016 EM-220). Truly immutable sets.
     /// </summary>
     private static readonly ChannelCapabilities DeclaredCapabilities = new()
     {
-        SupportedMessageKinds = new[] { ChannelMessageKind.PlainText }.ToFrozenSet(),
+        SupportedMessageKinds = new[]
+        {
+            ChannelMessageKind.PlainText,
+            ChannelMessageKind.ActionButtons
+        }.ToFrozenSet(),
         SupportsMessageUpdate = false,
         DeliversOutcomeNotice = false,
-        ProvidesRecipientLocale = false
+        ProvidesRecipientLocale = false,
+        SupportedCompletionBehaviorActions = new[]
+        {
+            CompletionBehaviorAction.None,
+            CompletionBehaviorAction.WelcomeMessage,
+            CompletionBehaviorAction.Redirect
+        }.ToFrozenSet(),
+        DefaultCompletionBehaviorAction = CompletionBehaviorAction.None,
+        CoreLevelCompletionBehaviorAction = CompletionBehaviorAction.None
     };
 
     /// <inheritdoc />
@@ -231,18 +269,92 @@ internal sealed class EmailChannelAdapter : IChannelAdapter, IEmailPullAvailabil
 
     /// <inheritdoc />
     /// <remarks>
-    /// Sending arbitrary messages by email is not supported in the current scope.
+    /// A message goes out as a mail of its own to the mailbox <see cref="ChannelMessage.ChannelUserId"/>
+    /// names: plain text, or text with link buttons. A mail cannot go without a subject, and the channel
+    /// does not invent one: a message whose template step names none is refused — which is also what
+    /// every message the core sends without a subject gets. A button whose press is callback data has
+    /// no way back from a mail and is left out; a message left without a link button still goes, as its
+    /// text alone — what the text says is up to the deployment that worded it. The buttons left out are
+    /// counted in one warning. Nothing of the mail — the address, the text, a label — is written to the log.
     /// </remarks>
-    public Task<Result<ChannelMessageRef?>> SendMessageAsync(
+    public async Task<Result<ChannelMessageRef?>> SendMessageAsync(
         ChannelMessage message,
         CancellationToken cancellationToken = default)
     {
-        // The Email channel is not intended for sending arbitrary messages
-        return Task.FromResult(
-            Result<ChannelMessageRef?>.Failure(
+        ArgumentNullException.ThrowIfNull(message);
+
+        if (!_options.CurrentValue.Enabled)
+        {
+            return Result<ChannelMessageRef?>.Failure(
                 EmailAdapterConstants.ErrorCodeModeDisabled,
-                "Arbitrary messages via the Email channel are not supported."));
+                "The Email adapter is disabled.");
+        }
+
+        if (string.IsNullOrWhiteSpace(message.Subject))
+        {
+            return Result<ChannelMessageRef?>.Failure(
+                ChannelAdapterErrorCodes.MessageSendFailed,
+                "A mail needs a subject, and the step of the message template states none.");
+        }
+
+        IReadOnlyList<ChannelActionButton> links;
+
+        if (message.Kind == ChannelMessageKind.PlainText)
+        {
+            links = [];
+        }
+        else if (message.Kind == ChannelMessageKind.ActionButtons)
+        {
+            links = LinkButtons(message.ActionButtons);
+
+            var leftOutCount = (message.ActionButtons?.Buttons.Count ?? 0) - links.Count;
+
+            if (leftOutCount > 0)
+            {
+                _logger.LogWarning(
+                    "[EmailChannelAdapter] {LeftOutCount} button(s) of the message are left out of the mail: " +
+                    "a mail carries link buttons only.",
+                    leftOutCount);
+            }
+        }
+        else
+        {
+            return Result<ChannelMessageRef?>.Failure(
+                ChannelAdapterErrorCodes.UnsupportedMessageKind,
+                "The message content kind is outside the channel's supported set.");
+        }
+
+        if (_sender is not { SupportsPostLoginEmail: true } sender)
+        {
+            return Result<ChannelMessageRef?>.Failure(
+                EmailAdapterConstants.ErrorCodeDeliveryFailed,
+                "The delivery provider does not send the mails of the post-completion action.");
+        }
+
+        var sent = await sender.SendPostLoginEmailAsync(
+            new EmailPostLoginMessage(
+                message.ChannelUserId,
+                PostLoginMailComposer.Compose(message.Subject, message.Text, links)),
+            cancellationToken);
+
+        return sent.Success
+            ? Result<ChannelMessageRef?>.Success(null)
+            : Result<ChannelMessageRef?>.Failure(
+                sent.ErrorCode ?? EmailAdapterConstants.ErrorCodeDeliveryFailed,
+                "The mail was not sent.");
     }
+
+    /// <summary>
+    /// The buttons of a message a mail can carry: those that open an address. A callback button has no
+    /// way back from a mail, and a malformed button (both or neither) is not drawn by any adapter.
+    /// </summary>
+    /// <param name="content">Buttons of the message; null — the message has none.</param>
+    /// <returns>The link buttons, in display order.</returns>
+    private static IReadOnlyList<ChannelActionButton> LinkButtons(ActionButtonsContent? content) =>
+        content?.Buttons
+            .Where(static button => !string.IsNullOrWhiteSpace(button.Url) && button.CallbackData is null)
+            .ToList()
+        ?? [];
 
     /// <inheritdoc />
     /// <remarks>
@@ -374,6 +486,14 @@ internal sealed class EmailChannelAdapter : IChannelAdapter, IEmailPullAvailabil
     /// </remarks>
     public async ValueTask<bool> IsPullAvailableAsync(ResolutionContext context, CancellationToken cancellationToken) =>
         (await _signInModes.ResolveAsync(context, cancellationToken)).Pull;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// A hint is taken only when the rule the Pull start takes an entered address by (SPEC-041 N70) takes it
+    /// (SPEC-016 EM-221): a hint the form is filled with is one the start then accepts, and nothing else is
+    /// offered.
+    /// </remarks>
+    public string? AddressOf(string loginHint) => ClaimEmailAddress.TakeBare(loginHint);
 
     /// <inheritdoc />
     /// <remarks>
@@ -612,12 +732,7 @@ internal sealed class EmailChannelAdapter : IChannelAdapter, IEmailPullAvailabil
             prefillTemplate.Value.Locale,
             prefillTemplate.Value.TimeZone);
 
-        // The recipient stays a literal addr-spec — do NOT percent-encode it. Uri.EscapeDataString would
-        // encode the "@" to "%40", and many phone QR scanners / mail clients then fail to recognize
-        // mailto:{token}%40{domain} as an email and only show the raw string instead of opening the mail
-        // client. Every part is already mailto-safe (base32 or URL-safe Base64 token, DNS domain), and "@"
-        // and "+" stand in the address as they are (RFC 6068 §2). Only subject/body (free text with
-        // spaces) are escaped.
+        // Every part of the address is already mailto-safe: a base32 or URL-safe Base64 token, a DNS domain.
         var recipient = tokenInLocalPart
             ? $"{token}@{domain}"
             : BuildPushRecipientAddress(inbound, token);
@@ -631,7 +746,7 @@ internal sealed class EmailChannelAdapter : IChannelAdapter, IEmailPullAvailabil
             ReportMailWithoutToken(ownership);
         }
 
-        return BuildMailto(recipient, subject, body);
+        return EmailMailto.Build(recipient, subject, body);
     }
 
     /// <summary>
@@ -712,19 +827,6 @@ internal sealed class EmailChannelAdapter : IChannelAdapter, IEmailPullAvailabil
         modes.Pull
             ? "the channel falls back to the relative Pull path"
             : "the channel has no target, Pull mode being disabled";
-
-    /// <summary>
-    /// Assembles a <c>mailto:</c> link of a prefilled mail. The recipient is a literal addr-spec and is not
-    /// escaped; only the subject and the body, free text, are percent-encoded.
-    /// </summary>
-    /// <param name="recipient">The recipient address, already mailto-safe.</param>
-    /// <param name="subject">The subject of the mail.</param>
-    /// <param name="body">The body of the mail.</param>
-    /// <returns>The mailto link.</returns>
-    private static string BuildMailto(string recipient, string subject, string body) =>
-        $"{Uri.UriSchemeMailto}:{recipient}"
-        + $"?subject={Uri.EscapeDataString(subject)}"
-        + $"&body={Uri.EscapeDataString(body)}";
 
     /// <summary>
     /// Renders the deep-link prefill of this channel — the subject and the body of the prefilled mail

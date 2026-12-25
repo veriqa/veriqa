@@ -35,7 +35,7 @@ plays the platform that a real channel would have behind it.
 
 ## Prerequisites
 
-- .NET SDK 10.0+ and a trusted local HTTPS certificate (`dotnet dev-certs https --trust`).
+- .NET SDK 11.0.1xx, the ASP.NET Core 10 runtime and a trusted local HTTPS certificate (`dotnet dev-certs https --trust`).
 - **A public HTTPS address** forwarded by an HTTP tunnel to `http://localhost:5370`. A phone cannot
   reach `localhost`, and Apple does not accept `localhost` or an IP address as a return URL at all
   ([Apple: request an authorization][apple-authorize]).
@@ -141,8 +141,8 @@ tunnel terminates TLS.
 - **Apple: no name.** The sample requests `openid email` only. Apple returns the name in a separate
   `user` field of the authorization response rather than as an ID token claim
   ([Apple: request an authorization][apple-authorize]) and shares it the first time the user signs
-  in, not on later sign-ins ([Apple: authenticating users][apple-users]). The display name of an
-  Apple user is therefore the email.
+  in, not on later sign-ins ([Apple: authenticating users][apple-users]). An Apple user
+  therefore signs in without the `name` claim.
 - **Apple: scopes force `form_post`.** With any scope requested Apple posts the response to the
   return URL ([Apple: request an authorization][apple-authorize]); the sample's handler is
   configured accordingly.

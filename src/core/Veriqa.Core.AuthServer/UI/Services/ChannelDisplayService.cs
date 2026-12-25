@@ -137,11 +137,16 @@ public sealed class ChannelDisplayInfo
     /// <summary>
     /// Whether the chat of the channel is a page of the core itself — the page of a web provider channel
     /// (its adapter implements <see cref="IChannelOwnPage"/>): the outcome of the transaction is shown on
-    /// that page, not in a messenger. A page that follows the transaction without taking part in it — the
-    /// scanner page of the unified hop QR code — opens such a channel in its own tab (SPEC-025 HOP-186),
-    /// so the phone is left with one tab when the transaction ends. false — the chat is a messenger or a
-    /// mail client. Internal: the scanner page is rendered by the built-in renderer alone (SPEC-025
-    /// HOP-197), so a renderer an integrator substitutes never gets a page this value acts on.
+    /// that page, not in a messenger. The pages of the built-in renderer open such a channel in their own
+    /// tab (SPEC-025 HOP-186): the scanner page of the unified hop QR code always, and leaves the phone with
+    /// one tab when the transaction ends; the sign-in window and the entry page of a confirmation when the
+    /// page of the channel is served from the same origin as the page, and the page of the channel carries
+    /// the transaction on in that tab. Otherwise their script opens it in a new tab, since the mark it
+    /// leaves lives in session storage, which is bound to the origin, and the page of the channel behaves
+    /// as without the mark. false — the chat is a messenger or a mail
+    /// client, opened in a new tab. Internal: a renderer an integrator substitutes decides the tab of its
+    /// links by itself and leaves no record for the page of the channel to carry the transaction on by, so
+    /// that page behaves there as under a new tab.
     /// </summary>
     internal bool ChatIsCorePage { get; init; }
 
@@ -216,7 +221,8 @@ public interface IChannelDisplayService
 /// Service that prepares channel data for the authentication page (SPEC-007 §3, §4).
 /// Aggregates deep links and QR codes from the adapters of the channels <see cref="ChannelSetFilter"/>
 /// selects — the effective channel display mode, <see cref="ChannelDisplayOptions.ChannelOrder"/>, the
-/// per-request display override and the owner of the channel registration.
+/// per-request display override, the owner of the channel registration and the availability of the channel
+/// to the tenant.
 /// </summary>
 internal sealed class ChannelDisplayService : IChannelDisplayService
 {

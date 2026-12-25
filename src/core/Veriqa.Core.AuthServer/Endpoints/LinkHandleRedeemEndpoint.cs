@@ -32,8 +32,8 @@ namespace Veriqa.Core.AuthServer.Endpoints;
 /// refuses after that — the transaction is gone, or the claims mapping failed — leaves the handle spent.
 /// </para>
 /// <para>
-/// The identity of the answer is built by <see cref="IClaimsMapper"/> with the context the sign-in itself
-/// is mapped with, so the subject is the one the tokens of this client carry. The exchange does not wait
+/// The identity of the answer is built by <see cref="TransactionClaimsIssuer"/> with the scopes of the sign-in
+/// itself, so the subject is the one the tokens of this client carry. The exchange does not wait
 /// for the authorization code: the button is pressed in the chat before, or without, the browser coming
 /// back, and the identity is already resolved and confirmed by then.
 /// </para>
@@ -72,7 +72,8 @@ internal static class LinkHandleRedeemEndpoint
         var builder = endpoints.MapPost(OidcEndpoints.LinkHandleRedeem, HandleRedeemAsync)
             .RequireAuthorization(policy =>
                 policy.AddAuthenticationSchemes(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)
-                      .RequireAuthenticatedUser());
+                      .RequireAuthenticatedUser())
+            .WithMetadata(new ServerApiTransportMetadata());
 
         if (!string.IsNullOrEmpty(rateLimitPolicyName))
         {
@@ -92,7 +93,7 @@ internal static class LinkHandleRedeemEndpoint
         ClaimsPrincipal user,
         [FromServices] ILinkHandleStore linkHandleStore,
         ITransactionService transactionService,
-        IClaimsMapper claimsMapper,
+        TransactionClaimsIssuer claimsIssuer,
         OidcClientsOptionsAccessor clientsAccessor,
         ILoggerFactory loggerFactory)
     {
@@ -140,9 +141,9 @@ internal static class LinkHandleRedeemEndpoint
             return NotFound();
         }
 
-        // The same context the authorization endpoint maps the sign-in with, the scopes of the stored
-        // authorization request included: a substituted mapper must produce here the subject it produces
-        // for the tokens of this client.
+        // The scopes the authorization endpoint issues the claims of the sign-in with — those of the stored
+        // authorization request: a substituted mapper must produce here the subject it produces for the
+        // tokens of this client.
         var scopeSet = new HashSet<string>(
             (oidcContext.Scope ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries),
             StringComparer.Ordinal);
@@ -152,14 +153,11 @@ internal static class LinkHandleRedeemEndpoint
         var issuedIdentity = await httpContext.RequestServices.GetRequiredService<ChannelAvatarSupplement>()
             .SupplementAsync(transaction, resolvedIdentity, completion, scopeSet, cancellationToken);
 
-        var claimsResult = await claimsMapper.MapToClaimsAsync(
+        var claimsResult = await claimsIssuer.IssueAsync(
+            transaction,
             issuedIdentity,
             completion,
-            new ClaimsMappingContext(
-                transaction.GetApplicationId(),
-                transaction.GetTenantId(),
-                scopeSet,
-                transaction.GetUiTimeZone()),
+            scopeSet,
             cancellationToken);
 
         if (claimsResult.IsFailure)
@@ -167,25 +165,21 @@ internal static class LinkHandleRedeemEndpoint
             return MappingFailed(logger, clientId, transaction, claimsResult.Error.Code);
         }
 
-        var claims = claimsResult.Value;
-        var subject = ValueOf(claims, OpenIddictConstants.Claims.Subject);
-
-        if (string.IsNullOrEmpty(subject))
-        {
-            return MappingFailed(logger, clientId, transaction, OidcErrorCodes.ClaimsMappingFailed);
-        }
+        var issuedSubject = claimsResult.Value.Subject;
 
         // The exchange hands the subject to the application just as the tokens do — and is the only place
         // that does when the browser never comes back — so the subject is recorded on the same terms.
         await IssuedSubjectRecorder.RecordAsync(
             httpContext,
             transaction,
-            claims,
+            issuedSubject,
             logger,
             IssuedSubjectStoreFailureOutcome);
 
         // No wider than the sign-in: the channel claims leave only to a client whose entry allows the
-        // scope that gates them in the tokens.
+        // scope that gates them in the tokens. The allowed scope decides here and not the requested one, so
+        // the values are read from all the claims and not from those of the tokens (SPEC-046 R5).
+        var claims = claimsResult.Value.Claims;
         var disclosesChannel = AllowsChannelScope(clientsAccessor.Current, clientId);
 
         // transaction.Id.ToString() — a Base62 string (alphabet 0-9, a-z, A-Z), log injection is excluded
@@ -196,7 +190,7 @@ internal static class LinkHandleRedeemEndpoint
 
         return Results.Ok(new LinkHandleRedeemResponse
         {
-            Subject = subject,
+            Subject = issuedSubject.Value,
             ChannelType = disclosesChannel ? ValueOf(claims, VeriqaClaimTypes.ChannelType) : null,
             ChannelUserId = disclosesChannel ? ValueOf(claims, VeriqaClaimTypes.ChannelUserId) : null
         });

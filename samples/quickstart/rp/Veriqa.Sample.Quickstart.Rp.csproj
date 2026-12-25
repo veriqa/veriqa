@@ -14,7 +14,10 @@
 
   <ItemGroup>
     <!-- A plain OpenID Connect relying party: no Veriqa package, Veriqa lives on the issuer side. -->
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.13" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.16" />
+    <!-- Above the version the OpenID Connect handler brings: 10.0.2 is under advisory GHSA-jhxf-6qff-p2jg
+         (fixed in 10.0.16). Drop once the handler depends on a fixed version. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
   </ItemGroup>
 
 </Project>

@@ -371,9 +371,7 @@ internal sealed class ClaimCompletionPlanner
     /// core subject of the snapshot (SPEC-041 C37) — refreshing the last sign-in time of the key.
     /// </summary>
     /// <remarks>
-    /// Nothing is read without a registered store, or when the tenant of the transaction is unknown because
-    /// its resolution failed: a null tenant would read the records of another tenant. A store that fails is
-    /// logged and treated as absent (E62).
+    /// Nothing is read without a registered store. A store that fails is logged and treated as absent (E62).
     /// </remarks>
     /// <param name="transaction">The transaction.</param>
     /// <param name="snapshot">Channel snapshot the core subject is taken from.</param>
@@ -384,8 +382,7 @@ internal sealed class ClaimCompletionPlanner
         ChannelIdentitySnapshot snapshot,
         CancellationToken cancellationToken)
     {
-        if (transaction.HasFailedTenantResolution()
-            || _services.GetService<ICollectedClaimsStore>() is not { } store)
+        if (_services.GetService<ICollectedClaimsStore>() is not { } store)
         {
             return null;
         }

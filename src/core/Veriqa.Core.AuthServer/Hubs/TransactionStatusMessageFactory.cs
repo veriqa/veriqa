@@ -42,6 +42,10 @@ internal static class TransactionStatusMessageFactory
 
         var sessionId = SessionIdMapper.ToSessionId(transaction.Id);
 
+        // The mark of a sign-in that went on in the tab of its letter (SPEC-016 EM-218) travels with every
+        // status, the replay of the hub included, as it does with the broadcast.
+        var continuedInLinkTab = transaction.SubjectBinding is { ContinuedInLinkTab: true };
+
         // Asked before anything the stored state says, because the store may not have caught up with
         // it yet: a transaction whose fate the deadline still decides is over the moment the deadline
         // passes, and the sweep that writes that down runs later. Read from the state alone, such a
@@ -55,6 +59,7 @@ internal static class TransactionStatusMessageFactory
             return new TransactionStatusMessage
             {
                 SessionId = sessionId,
+                ContinuedInLinkTab = continuedInLinkTab,
                 Status = TransactionStatusNames.Expired
             };
         }
@@ -69,7 +74,12 @@ internal static class TransactionStatusMessageFactory
 
             return step is null
                 ? null
-                : ForClaimCompletionStep(sessionId, step.Value, transaction.ClaimCompletion!.Surface);
+                : ForClaimCompletionStep(
+                    sessionId,
+                    step.Value,
+                    transaction.ClaimCompletion!.Surface,
+                    transaction.SubjectBinding is { AnswerBrowserBound: true },
+                    continuedInLinkTab);
         }
 
         // Asked before the state itself: "the core is waiting for the answer on its own page" is
@@ -80,6 +90,7 @@ internal static class TransactionStatusMessageFactory
             return new TransactionStatusMessage
             {
                 SessionId = sessionId,
+                ContinuedInLinkTab = continuedInLinkTab,
                 Status = TransactionStatusNames.AwaitingWebConfirmation,
                 RedirectUrl = BuildCallbackUrl(sessionId),
                 AnswerBrowserBound = transaction.SubjectBinding is { AnswerBrowserBound: true }
@@ -91,12 +102,14 @@ internal static class TransactionStatusMessageFactory
             TransactionState.Confirmed => new TransactionStatusMessage
             {
                 SessionId = sessionId,
+                ContinuedInLinkTab = continuedInLinkTab,
                 Status = TransactionStatusNames.Confirmed
             },
 
             TransactionState.Completed => new TransactionStatusMessage
             {
                 SessionId = sessionId,
+                ContinuedInLinkTab = continuedInLinkTab,
                 Status = TransactionStatusNames.Completed,
                 RedirectUrl = BuildCallbackUrl(sessionId)
             },
@@ -104,12 +117,14 @@ internal static class TransactionStatusMessageFactory
             TransactionState.Expired => new TransactionStatusMessage
             {
                 SessionId = sessionId,
+                ContinuedInLinkTab = continuedInLinkTab,
                 Status = TransactionStatusNames.Expired
             },
 
             TransactionState.Failed => new TransactionStatusMessage
             {
                 SessionId = sessionId,
+                ContinuedInLinkTab = continuedInLinkTab,
                 Status = TransactionStatusNames.Failed,
                 ErrorCode = transaction.StateReasonCode
             },
@@ -132,16 +147,24 @@ internal static class TransactionStatusMessageFactory
     /// <param name="sessionId">Session identifier.</param>
     /// <param name="step">Current step of the claims completion.</param>
     /// <param name="surface">Surface of the web step; null — the web step has not begun.</param>
+    /// <param name="answerBrowserBound">Whether the sign-in goes on only in the browser its answer was bound
+    /// to: a page following the transaction then stays where it is.</param>
+    /// <param name="continuedInLinkTab">Whether the sign-in went on in the tab of its letter (SPEC-016 EM-218):
+    /// a page following the transaction then stays where it is as well.</param>
     /// <returns>Status message.</returns>
     public static TransactionStatusMessage ForClaimCompletionStep(
         string sessionId,
         ClaimCompletionStep step,
-        WebStepSurface? surface) => new()
+        WebStepSurface? surface,
+        bool answerBrowserBound,
+        bool continuedInLinkTab) => new()
         {
             SessionId = sessionId,
             Status = TransactionStatusNames.ClaimCompletion,
             CompletionStep = step.ToString(),
-            CompletionSurface = surface?.ToString()
+            CompletionSurface = surface?.ToString(),
+            AnswerBrowserBound = answerBrowserBound,
+            ContinuedInLinkTab = continuedInLinkTab
         };
 
     /// <summary>

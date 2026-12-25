@@ -14,6 +14,14 @@ public static class OidcConstants
     public const string BrowserNonceCookieName = "veriqa_browser_nonce";
 
     /// <summary>
+    /// Cookie name for the browser nonce on the page a link of a sign-in letter opens: the nonce of
+    /// <see cref="BrowserNonceCookieName"/> together with the session identifier of the sign-in, scoped to that
+    /// page, so that the tab of the link is recognised as the browser the sign-in was started in and may go on
+    /// with it (SPEC-016 EM-218).
+    /// </summary>
+    public const string EmailLinkTabCookieName = "veriqa_email_link_nonce";
+
+    /// <summary>
     /// Cookie name for intermediate authentication (callback → authorize).
     /// </summary>
     public const string AuthCookieName = "veriqa_auth";
@@ -38,6 +46,16 @@ public static class OidcConstants
     /// the user, in which the moments of the messages of this sign-in are shown.
     /// </summary>
     public const string TimeZoneParameterName = "time_zone";
+
+    /// <summary>
+    /// Name of the parameter by which the relying party asks to take the browser straight into the channel:
+    /// of a sign-in, a parameter of the authorization request (a pushed one included); of a confirmation, a
+    /// parameter of the address of its entry page, which has no authorization request. It is on only with
+    /// the value <c>true</c>, compared case-sensitively, and it takes effect only when the transaction has
+    /// exactly one channel and that channel's chat is a page of the core (an account provider); otherwise the
+    /// page of the channels is shown as without it.
+    /// </summary>
+    public const string DirectChannelParameterName = "direct_channel";
 
     /// <summary>
     /// Prefix of acr_values values for requesting a specific authentication channel (TASK-005).

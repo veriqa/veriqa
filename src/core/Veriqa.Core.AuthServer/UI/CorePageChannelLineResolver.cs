@@ -306,8 +306,7 @@ internal sealed class CorePageChannelLineResolver
                 return null;
             }
 
-            var values = TransactionSlotValues.Of(
-                request.Source, message.Contract, outcomeMoment: null, MessageSurfaces.CorePage);
+            var values = TransactionSlotValues.Of(request.Source, message.Contract, outcomeMoment: null);
             values[SlotNames.ChannelName] = naming.ChannelName;
 
             // A chat without a name gives its slot no value: the ladder then takes the step that does not

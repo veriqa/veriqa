@@ -613,7 +613,6 @@ public static partial class EmailAuthEndpoints
             transaction,
             new ConfirmationPromptRecipient(ChannelTypes.Email, normalizedEmail, Identity: null),
             recipientLocale,
-            MessageSurfaces.InChannel,
             cancellationToken);
 
         var message = new EmailLoginMessage(
@@ -914,10 +913,13 @@ public static partial class EmailAuthEndpoints
         var now = services.GetRequiredService<TimeProvider>().GetUtcNow();
 
         // An unknown, used or expired link is answered by its refusal, titled by the type of its transaction;
-        // the GET answers it with a page and no error status.
+        // the GET answers it with a page and no error status. The tab of a sign-in already gone on in it goes on
+        // to the callback instead (SpentLetterContinuationAsync).
         if (!IsLiveToken(token, tokenData, now))
         {
-            return TokenRefusalPage(pageLocalizer, letter, tokenData, withErrorStatus: false);
+            return await SpentLetterContinuationAsync(httpContext, tokenData, letter) is { } spentLetterCallback
+                ? SeeOther(httpContext, spentLetterCallback)
+                : TokenRefusalPage(pageLocalizer, letter, tokenData, withErrorStatus: false);
         }
 
         // Whether the transaction can still be answered decides only what the page offers beyond the request:
@@ -948,7 +950,9 @@ public static partial class EmailAuthEndpoints
                 httpContext,
                 token,
                 letter,
-                await ConfirmSignInLetterAsync(httpContext, token, tokenData, letter, adapter, fromFastLink: true));
+                await ConfirmSignInLetterAsync(
+                    httpContext, token, tokenData, letter, adapter, fromFastLink: true,
+                    await LinkTabContinuationAsync(httpContext, letter.Transaction)));
         }
 
         // The user opened the email and followed the link — publish the "opened" status
@@ -1069,7 +1073,9 @@ public static partial class EmailAuthEndpoints
 
         if (!IsLiveToken(token, tokenData, services.GetRequiredService<TimeProvider>().GetUtcNow()))
         {
-            return TokenRefusalPage(pageLocalizer, letter, tokenData, withErrorStatus: true);
+            return await SpentLetterContinuationAsync(httpContext, tokenData, letter) is { } spentLetterCallback
+                ? SeeOther(httpContext, spentLetterCallback)
+                : TokenRefusalPage(pageLocalizer, letter, tokenData, withErrorStatus: true);
         }
 
         if (await AnswerUnrecognisedBrowserAsync(httpContext, token, tokenData, letter) is { } requestPage)
@@ -1091,7 +1097,13 @@ public static partial class EmailAuthEndpoints
             httpContext,
             token,
             letter,
-            await DecideLetterAsync(httpContext, token, tokenData, letter, adapter));
+            await DecideLetterAsync(
+                httpContext,
+                token,
+                tokenData,
+                letter,
+                adapter,
+                await LinkTabContinuationAsync(httpContext, letter.Transaction)));
     }
 
     /// <summary>
@@ -1105,23 +1117,125 @@ public static partial class EmailAuthEndpoints
     /// <param name="letter">What the pages of the letter are rendered from, its transaction among them.</param>
     /// <param name="adapter">The Email channel adapter.</param>
     /// <returns>What the letter came to.</returns>
-    private static async Task<EmailLetterOutcome> DecideLetterAsync(
+    /// <remarks>
+    /// The way of the code: a code is entered in the sign-in window, which is the tab of the sign-in itself,
+    /// so there is no other tab to go on in (SPEC-016 EM-218).
+    /// </remarks>
+    private static Task<EmailLetterOutcome> DecideLetterAsync(
         HttpContext httpContext,
         string token,
         EmailActionToken tokenData,
         EmailLetterPage letter,
         IChannelAdapter adapter) =>
+        DecideLetterAsync(httpContext, token, tokenData, letter, adapter, linkTabCallback: null);
+
+    /// <summary>
+    /// Decides a live letter as <see cref="DecideLetterAsync(HttpContext, string, EmailActionToken, EmailLetterPage, IChannelAdapter)"/>
+    /// does, for the page of its link, whose tab may go on with the sign-in itself.
+    /// </summary>
+    /// <param name="httpContext">The request HTTP context.</param>
+    /// <param name="token">The action token of the letter, live.</param>
+    /// <param name="tokenData">The data of the action token.</param>
+    /// <param name="letter">What the pages of the letter are rendered from, its transaction among them.</param>
+    /// <param name="adapter">The Email channel adapter.</param>
+    /// <param name="linkTabCallback">Where the tab of the link goes on with the sign-in
+    /// (<see cref="LinkTabContinuationAsync"/>); null — it does not.</param>
+    /// <returns>What the letter came to.</returns>
+    private static async Task<EmailLetterOutcome> DecideLetterAsync(
+        HttpContext httpContext,
+        string token,
+        EmailActionToken tokenData,
+        EmailLetterPage letter,
+        IChannelAdapter adapter,
+        string? linkTabCallback) =>
         // A confirmation is decided on the core page and nowhere else (SPEC-039 R36): whatever the request
         // says, it only hands the user over — past the deadline of the transaction too, where the hand-over
         // refuses it.
         letter.IsConfirmation
             ? await HandOverConfirmationAsync(httpContext, token, tokenData, letter.Transaction, adapter)
-            : await ConfirmSignInLetterAsync(httpContext, token, tokenData, letter, adapter, fromFastLink: false);
+            : await ConfirmSignInLetterAsync(
+                httpContext, token, tokenData, letter, adapter, fromFastLink: false, linkTabCallback);
+
+    /// <summary>
+    /// Where the tab of the link of a letter goes on with the sign-in itself (SPEC-016 EM-218): the callback of
+    /// the sign-in, when the setting of the transaction lets the tab go on
+    /// (<see cref="EmailConfigKeys.LinkTabContinuation"/>) and the auth server recognises the request as the
+    /// browser the sign-in was started in, of a client the setting admits (<see cref="ISignInLinkTab"/>).
+    /// </summary>
+    /// <remarks>
+    /// A sign-in only, for a reason of OpenID Connect: only a sign-in has a callback that issues its code to the
+    /// browser it was started in. A confirmation already goes on in the browser of its link (SPEC-016 EM-206),
+    /// and a sign-in started by a device has no browser. Nothing is written here.
+    /// </remarks>
+    /// <param name="httpContext">The request of the page of the link.</param>
+    /// <param name="transaction">The transaction of the letter, as the store holds it; null — none was read.</param>
+    /// <returns>The callback of the sign-in, path base included; null — the tab does not go on with it.</returns>
+    private static async Task<string?> LinkTabContinuationAsync(HttpContext httpContext, Transaction? transaction)
+    {
+        if (transaction is null
+            || string.Equals(transaction.Type, TransactionTypes.Confirmation, StringComparison.Ordinal)
+            || CoreQuestionPage.IsDeviceSignIn(transaction)
+            || httpContext.RequestServices.GetService<ISignInLinkTab>() is not { } linkTab)
+        {
+            return null;
+        }
+
+        using var scope = new ConfigResolutionScope(TransactionResolutionContext.For(transaction));
+        var setting = (await httpContext.RequestServices.GetRequiredService<IConfigurationResolver>().ResolveAsync(
+            EmailConfigKeys.LinkTabContinuation,
+            scope,
+            ConfigDimensionValues.None,
+            httpContext.RequestAborted)).Value;
+
+        return setting is EmailLinkTabContinuation.Always or EmailLinkTabContinuation.WebClients
+            ? await linkTab.ContinuationAsync(
+                httpContext,
+                transaction,
+                webClientsOnly: setting is EmailLinkTabContinuation.WebClients,
+                httpContext.RequestAborted)
+            : null;
+    }
+
+    /// <summary>
+    /// Where the tab of a link whose letter is no longer live goes on with the sign-in (SPEC-016 EM-218): the
+    /// callback, when the sign-in is already marked as gone on in the tab of a letter and the request comes
+    /// from the browser of that sign-in (<see cref="LinkTabContinuationAsync"/>). That browser left the sign-in
+    /// window where it is, so a refusal here would leave the sign-in to run out — as after a second press of
+    /// "Continue", whose first answer the browser dropped. A spent letter is gone from the store, so the sign-in
+    /// is the one the letter names, or else the one the cookie of the tab names (<see cref="ISignInLinkTab"/>).
+    /// A letter still in the store (an expired one) goes on only when its mailbox is who answered the sign-in, as
+    /// a live letter does; a link gone from the store names no mailbox, so the cookie alone decides.
+    /// Nothing is written.
+    /// </summary>
+    /// <param name="httpContext">The request of the page of the link.</param>
+    /// <param name="tokenData">The data of the action token; null — the store no longer knows the link.</param>
+    /// <param name="letter">What the pages of the letter are rendered from, its transaction among them.</param>
+    /// <returns>The callback of the sign-in, path base included; null — the link is refused as before.</returns>
+    private static async Task<string?> SpentLetterContinuationAsync(
+        HttpContext httpContext,
+        EmailActionToken? tokenData,
+        EmailLetterPage letter)
+    {
+        var services = httpContext.RequestServices;
+        var transaction = letter.Transaction;
+        if (transaction is null
+            && services.GetService<ISignInLinkTab>()?.TransactionOfTab(httpContext) is { } tabTransactionId)
+        {
+            transaction = await TryLoadTransactionAsync(
+                services, tabTransactionId.ToString(), httpContext.RequestAborted);
+        }
+
+        return transaction?.SubjectBinding is { ContinuedInLinkTab: true }
+            && (tokenData is null || IsSubjectOfLetter(transaction, tokenData))
+            ? await LinkTabContinuationAsync(httpContext, transaction)
+            : null;
+    }
 
     /// <summary>
     /// Answers the page of the link of a letter with what the letter came to: the error page of a refusal, the
-    /// line sending the user back to the sign-in window, the receipt of a completed sign-in, the "Continue" page
-    /// of the fast link, the page of the claims completion, or the redirect to the question of a confirmation.
+    /// line sending the user back to the sign-in window, the redirect of a tab that goes on with the sign-in to
+    /// its callback, the receipt of a completed sign-in, the "Continue" page of the fast link, the page of the
+    /// claims completion, or the redirect to the question of a confirmation.
     /// </summary>
     /// <param name="httpContext">The request HTTP context.</param>
     /// <param name="token">The action token of the letter — posted by the "Continue" page of the fast link.</param>
@@ -1145,6 +1259,7 @@ public static partial class EmailAuthEndpoints
                 letter,
                 refused.LetterUsed ? EmailAdapterMailStrings.ConfirmPageTokenUsed : EmailAdapterMailStrings.ConfirmPageError,
                 refused.StatusCode),
+            EmailLetterOutcome.ContinuedInLinkTab continued => SeeOther(httpContext, continued.CallbackLocation),
             EmailLetterOutcome.SignInContinued => Results.Content(
                 BuildConfirmPageHtml(pageLocalizer, letter.Locale, letter.Branding, letter.Texts,
                     isSignInContinued: true,
@@ -1170,7 +1285,9 @@ public static partial class EmailAuthEndpoints
                 (services.GetService<IClaimCompletionCrossDevicePage>() is { } crossDevicePage
                     ? await crossDevicePage.TryOpenAsync(httpContext, form.TransactionId, CancellationToken.None)
                     : null)
-                ?? StartDevicePage(pageLocalizer, letter),
+                ?? (letter.IsDeviceSignIn
+                    ? SeeOtherToQuestion(httpContext, form.TransactionId)
+                    : StartDevicePage(pageLocalizer, letter)),
             EmailLetterOutcome.ContinueOnStartDevice => StartDevicePage(pageLocalizer, letter),
             EmailLetterOutcome.HandedOverToQuestion handedOver => SeeOtherToQuestion(httpContext, handedOver.TransactionId),
             _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, "Not an outcome of a letter.")
@@ -1207,26 +1324,34 @@ public static partial class EmailAuthEndpoints
             ResolveServedHtmlLang(pageLocalizer, letter.Locale));
 
     /// <summary>
-    /// The path of the core page that asks what a confirmation is about, for the confirmation of this request
-    /// — the page lives in this same application, so the path carries its path base.
+    /// The path of the core page that asks the question of the transaction of this request.
     /// </summary>
     /// <param name="httpContext">The request HTTP context.</param>
-    /// <param name="transactionId">The confirmation transaction.</param>
+    /// <param name="transactionId">The transaction.</param>
     /// <returns>The path of the question.</returns>
     private static string QuestionPath(HttpContext httpContext, TransactionId transactionId) =>
-        $"{httpContext.Request.PathBase}{CoreConfirmPageAnswerMark.PagePath}"
-        + $"?{EmailAdapterConstants.SessionIdQueryParam}={Uri.EscapeDataString(transactionId.ToString())}";
+        CoreQuestionPage.PathOf(httpContext.Request.PathBase, transactionId);
 
     /// <summary>
-    /// Sends the browser that handed a confirmation over to its question: 303, the POST of the letter is
+    /// Sends the browser that handed a transaction over to its question: 303, the POST of the letter is
     /// answered by a GET of the question.
     /// </summary>
     /// <param name="httpContext">The request HTTP context.</param>
     /// <param name="transactionId">The confirmation transaction.</param>
     /// <returns>The redirect.</returns>
-    private static IResult SeeOtherToQuestion(HttpContext httpContext, TransactionId transactionId)
+    private static IResult SeeOtherToQuestion(HttpContext httpContext, TransactionId transactionId) =>
+        SeeOther(httpContext, QuestionPath(httpContext, transactionId));
+
+    /// <summary>
+    /// Sends the browser on with <c>303 See Other</c>: the request of the letter is answered by a GET of the page
+    /// the transaction goes on at.
+    /// </summary>
+    /// <param name="httpContext">The request HTTP context.</param>
+    /// <param name="location">Where the browser goes, path base included.</param>
+    /// <returns>The redirect.</returns>
+    private static IResult SeeOther(HttpContext httpContext, string location)
     {
-        httpContext.Response.Headers.Location = QuestionPath(httpContext, transactionId);
+        httpContext.Response.Headers.Location = location;
 
         return Results.StatusCode(StatusCodes.Status303SeeOther);
     }
@@ -1304,13 +1429,16 @@ public static partial class EmailAuthEndpoints
     /// </remarks>
     /// <param name="services">The request service provider.</param>
     /// <param name="tokenData">The data of a valid action token.</param>
-    /// <param name="tenantId">Tenant of the transaction; null — the default implicit tenant.</param>
+    /// <param name="transaction">
+    /// The transaction the letter answers: its tenant is the tenant of the snapshot, and its owners state the
+    /// sources of <c>name</c> and <c>preferred_username</c>.
+    /// </param>
     /// <param name="logger">The logger.</param>
     /// <returns>The Email identity snapshot.</returns>
     private static async Task<ChannelIdentitySnapshot> BuildPullIdentitySnapshotAsync(
         IServiceProvider services,
         EmailActionToken tokenData,
-        string? tenantId,
+        Transaction transaction,
         ILogger logger)
     {
         var credentialsResult = await EmailCredentialsResolver.ResolveAsync(
@@ -1326,14 +1454,24 @@ public static partial class EmailAuthEndpoints
                 credentialsResult.Error.Code);
         }
 
+        // name and preferred_username take what the Pull sources of the transaction's owner name (SPEC-016 §6.3).
+        // A Pull sign-in has no mail from the user, so there is no sender name to offer.
+        var names = await EmailIdentityNames.ResolveAsync(
+            services.GetRequiredService<IConfigurationResolver>(),
+            TransactionResolutionContext.For(transaction),
+            EmailMode.Pull,
+            tokenData.NormalizedEmail,
+            senderName: null,
+            CancellationToken.None);
+
         return new ChannelIdentitySnapshot
         {
-            TenantId = tenantId,
+            TenantId = transaction.GetTenantId(),
             ChannelType = ChannelTypes.Email,
             IsBot = false,
             ChannelUserId = tokenData.NormalizedEmail,
-            DisplayName = tokenData.NormalizedEmail,
-            Username = EmailAddressHelper.GetLocalPart(tokenData.NormalizedEmail),
+            DisplayName = names.DisplayName,
+            Username = names.Username,
             Email = tokenData.NormalizedEmail,
             // Pull proves control over the mailbox via the magic link
             EmailVerified = true,
@@ -1347,7 +1485,8 @@ public static partial class EmailAuthEndpoints
     }
 
     /// <summary>
-    /// Hands a CONFIRMATION transaction over to the core page that asks its subject (SPEC-039 E29): the
+    /// Hands a CONFIRMATION transaction — and a sign-in started by a device (RFC 8628), which has no sign-in
+    /// window to ask its question — over to the core page that asks it (SPEC-039 E29): the
     /// continue button of the request page of the letter — pressed, or sent by the page itself from the
     /// browser of the transaction — attaches the mailbox identity, binds the answer to this browser and
     /// sends it to the question.
@@ -1368,8 +1507,8 @@ public static partial class EmailAuthEndpoints
     /// <param name="httpContext">The request HTTP context.</param>
     /// <param name="token">The action token of the letter, live.</param>
     /// <param name="tokenData">The data of the live action token.</param>
-    /// <param name="transaction">The confirmation transaction the token names, as the store holds it — past
-    /// its deadline too, which the hand-over refuses.</param>
+    /// <param name="transaction">The transaction the token names, as the store holds it — past its deadline
+    /// too, which the hand-over refuses.</param>
     /// <param name="adapter">The Email channel adapter.</param>
     /// <returns>The hand-over to the core page, or the refusal of the letter.</returns>
     private static async Task<EmailLetterOutcome> HandOverConfirmationAsync(
@@ -1460,7 +1599,7 @@ public static partial class EmailAuthEndpoints
         }
 
         var transactionService = services.GetRequiredService<ITransactionService>();
-        var snapshot = await BuildPullIdentitySnapshotAsync(services, tokenData, transaction.GetTenantId(), logger);
+        var snapshot = await BuildPullIdentitySnapshotAsync(services, tokenData, transaction, logger);
 
         // The gate and the budget of the letter of a sign-in, in the same order (SPEC-016 EM-206): one
         // attempt per letter, however many presses of it reach the gate.
@@ -1551,14 +1690,12 @@ public static partial class EmailAuthEndpoints
     }
 
     /// <summary>
-    /// Handles the live magic link of a sign-in.
-    /// Called both from the POST endpoint (the "Continue signing in" of the request of a sign-in) and from
-    /// GET when the effective surface is None (fast link). On an effective surface other than None the POST
-    /// only attaches the mailbox and the sign-in window decides the sign-in
-    /// (<see cref="ContinueSignInAsync"/>). The fast link, and a POST whose surface has turned to None since
-    /// the page was served, confirm the transaction: a sign-in the confirmation leaves waiting for missing
-    /// claims is answered by the page of the claims completion (<see cref="AnswerClaimCompletionAsync"/>), a
-    /// completed one — by the receipt of the outcome.
+    /// Handles the live magic link of a sign-in (<see cref="AnswerSignInLetterAsync"/>). A refusal of the letter
+    /// in a tab that goes on with the sign-in (SPEC-016 EM-218) is read against the sign-in as it stands after
+    /// it: when the sign-in carries the mark that it went on in the tab of a letter — this write put it there,
+    /// or a parallel request of the same browser did — and the mailbox of this letter is who answered it, the
+    /// tab goes to the callback, as a success would send it. The mark keeps the sign-in window where it is, so a
+    /// refusal here would leave the sign-in to run out. The letter of another mailbox stays refused (SPEC-039 N34).
     /// </summary>
     /// <param name="httpContext">The request HTTP context.</param>
     /// <param name="token">The action token of the request, live.</param>
@@ -1566,6 +1703,8 @@ public static partial class EmailAuthEndpoints
     /// <param name="letter">What the pages of the letter are rendered from, its transaction among them.</param>
     /// <param name="adapter">The Email channel adapter.</param>
     /// <param name="fromFastLink">The request is the GET of the fast link, not a POST of the page.</param>
+    /// <param name="linkTabCallback">Where the tab of the link goes on with the sign-in
+    /// (<see cref="LinkTabContinuationAsync"/>); null — it does not.</param>
     /// <returns>What the letter came to.</returns>
     private static async Task<EmailLetterOutcome> ConfirmSignInLetterAsync(
         HttpContext httpContext,
@@ -1573,7 +1712,63 @@ public static partial class EmailAuthEndpoints
         EmailActionToken tokenData,
         EmailLetterPage letter,
         IChannelAdapter adapter,
-        bool fromFastLink)
+        bool fromFastLink,
+        string? linkTabCallback)
+    {
+        var outcome = await AnswerSignInLetterAsync(
+            httpContext, token, tokenData, letter, adapter, fromFastLink, linkTabCallback);
+        if (outcome is not EmailLetterOutcome.Refused || linkTabCallback is null)
+        {
+            return outcome;
+        }
+
+        // CancellationToken.None: the sign-in may already be decided, and the tab must learn where it went on.
+        var services = httpContext.RequestServices;
+        var stored = await TryLoadTransactionAsync(services, tokenData.TransactionId, CancellationToken.None);
+
+        return stored is not null
+            && IsContinuedInLinkTab(stored, linkTabCallback)
+            && IsSubjectOfLetter(stored, tokenData)
+            ? await ContinueInLinkTabAsync(
+                services,
+                token,
+                tokenData,
+                linkTabCallback,
+                services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(EmailAuthEndpoints)))
+            : outcome;
+    }
+
+    /// <summary>
+    /// Answers the live magic link of a sign-in, before a refusal is read against the mark of the tab of a letter
+    /// (<see cref="ConfirmSignInLetterAsync"/>).
+    /// Called both from the POST endpoint (the "Continue signing in" of the request of a sign-in) and from
+    /// GET when the effective surface is None (fast link). On an effective surface other than None the POST
+    /// only attaches the mailbox and the sign-in window decides the sign-in
+    /// (<see cref="ContinueSignInAsync"/>). The fast link, and a POST whose surface has turned to None since
+    /// the page was served, confirm the transaction: a sign-in the confirmation leaves waiting for missing
+    /// claims is answered by the page of the claims completion (<see cref="AnswerClaimCompletionAsync"/>), a
+    /// completed one — by the receipt of the outcome. When the tab of the link goes on with the sign-in itself
+    /// (SPEC-016 EM-218), the same write marks the sign-in as gone on in that tab, and a letter that did its
+    /// work there sends the tab to the callback instead, which decides the rest as it does for the sign-in
+    /// window.
+    /// </summary>
+    /// <param name="httpContext">The request HTTP context.</param>
+    /// <param name="token">The action token of the request, live.</param>
+    /// <param name="tokenData">The data of the action token.</param>
+    /// <param name="letter">What the pages of the letter are rendered from, its transaction among them.</param>
+    /// <param name="adapter">The Email channel adapter.</param>
+    /// <param name="fromFastLink">The request is the GET of the fast link, not a POST of the page.</param>
+    /// <param name="linkTabCallback">Where the tab of the link goes on with the sign-in
+    /// (<see cref="LinkTabContinuationAsync"/>); null — it does not.</param>
+    /// <returns>What the letter came to.</returns>
+    private static async Task<EmailLetterOutcome> AnswerSignInLetterAsync(
+        HttpContext httpContext,
+        string token,
+        EmailActionToken tokenData,
+        EmailLetterPage letter,
+        IChannelAdapter adapter,
+        bool fromFastLink,
+        string? linkTabCallback)
     {
         var services = httpContext.RequestServices;
         var logger = services.GetRequiredService<ILoggerFactory>()
@@ -1620,22 +1815,29 @@ public static partial class EmailAuthEndpoints
         // showed the page with "Continue", or by a parallel request — is not confirmed a second time: it is
         // answered by the page of the completion straight away (SPEC-041 N78). A sign-in confirmed otherwise
         // goes on below, as the letter of any sign-in that is no longer pending: its write is refused, and the
-        // letter is answered by the state the sign-in is in.
+        // letter is answered by the state the sign-in is in. A completion the tab of the link went on with
+        // (SPEC-016 EM-218) is the callback's, as after the write below.
         if (!transaction.HasRunOutOfTime(services.GetRequiredService<TimeProvider>().GetUtcNow())
             && IsClaimCompletionOfLetter(transaction, tokenData))
         {
-            return await AnswerClaimCompletionAsync(httpContext, token, transaction, fromFastLink);
+            return IsContinuedInLinkTab(transaction, linkTabCallback)
+                ? await ContinueInLinkTabAsync(services, token, tokenData, linkTabCallback, logger)
+                : await AnswerClaimCompletionAsync(httpContext, token, transaction, fromFastLink);
         }
 
         // The "Continue signing in" of the request of a sign-in. Whether the letter completes the sign-in is
         // read off the surface again here, not taken from the page: on any surface but None the window asks
-        // the one question of the sign-in (SPEC-012 §4.4.2), so the letter only attaches the mailbox.
+        // the one question of the sign-in (SPEC-012 §4.4.2), so the letter only attaches the mailbox. A sign-in
+        // started by a device has no window: its question is on the core page, and the letter hands the user over
+        // to it the way the letter of a confirmation does.
         if (!fromFastLink && !await ShouldAutoConfirmAsync(services, transaction, CancellationToken.None))
         {
-            return await ContinueSignInAsync(httpContext, token, tokenData, transaction, adapter, logger);
+            return letter.IsDeviceSignIn
+                ? await HandOverConfirmationAsync(httpContext, token, tokenData, transaction, adapter)
+                : await ContinueSignInAsync(httpContext, token, tokenData, transaction, adapter, logger, linkTabCallback);
         }
 
-        var snapshot = await BuildPullIdentitySnapshotAsync(services, tokenData, transaction.GetTenantId(), logger);
+        var snapshot = await BuildPullIdentitySnapshotAsync(services, tokenData, transaction, logger);
 
         // Build the inbound result to pass into the pipeline
         var inboundResult = new ChannelAuthConfirmResult
@@ -1652,6 +1854,12 @@ public static partial class EmailAuthEndpoints
         // available for a retry within the link's TTL
         try
         {
+            // The tab of the link that goes on with the sign-in has the write of the confirmation mark it so,
+            // in that same write (SPEC-016 EM-218).
+            using var linkTabScope = linkTabCallback is null
+                ? null
+                : ChannelInboundProcessor.OpenLinkTabContinuation(confirmTransactionId);
+
             // Email sends no in-channel prompt, so the outcome reaches the user only through the
             // sign-in page — the letter's path asks no question in the chat. The terminal wording comes
             // from the core through the receipt port; the error text stays the channel's own. The token of
@@ -1687,7 +1895,9 @@ public static partial class EmailAuthEndpoints
         // took into the completion is no success of this letter and is refused below, the letter unspent.
         if (verifyTxResult.IsSuccess && IsClaimCompletionOfLetter(verifyTxResult.Value, tokenData))
         {
-            return await AnswerClaimCompletionAsync(httpContext, token, verifyTxResult.Value, fromFastLink);
+            return IsContinuedInLinkTab(verifyTxResult.Value, linkTabCallback)
+                ? await ContinueInLinkTabAsync(services, token, tokenData, linkTabCallback, logger)
+                : await AnswerClaimCompletionAsync(httpContext, token, verifyTxResult.Value, fromFastLink);
         }
 
         // Completed is a success of THIS letter only when the letter's mailbox is who completed it: a
@@ -1705,6 +1915,13 @@ public static partial class EmailAuthEndpoints
                 verifyTxResult.IsSuccess ? verifyTxResult.Value.State.ToString() : "Unknown");
 
             return new EmailLetterOutcome.Refused(StatusCodes.Status409Conflict);
+        }
+
+        // A sign-in that goes on in the tab of the link has that tab take it to the client at the callback:
+        // no receipt here, the letter is spent all the same (SPEC-016 EM-218).
+        if (IsContinuedInLinkTab(verifyTxResult.Value, linkTabCallback))
+        {
+            return await ContinueInLinkTabAsync(services, token, tokenData, linkTabCallback, logger);
         }
 
         // Mark the token as used only after the transaction completes successfully (SPEC-016 §4.3).
@@ -1727,7 +1944,7 @@ public static partial class EmailAuthEndpoints
                 verifyTxResult.Value.Type,
                 verifyTxResult.Value.ConfirmationSnapshot?.ActionType,
                 ChannelTypes.Email,
-                verifyTxResult.Value.InitiatorContextSnapshot?.DeviceType),
+                CoreQuestionPage.ReturnDeviceType(verifyTxResult.Value)),
             letter.Locale,
             // The zone the transaction states, beside the locale the page is served in. The moment of
             // the outcome is the one the completion wrote down: the transaction was re-read after the
@@ -1765,17 +1982,27 @@ public static partial class EmailAuthEndpoints
     /// <param name="transaction">The sign-in the letter names, as the store holds it.</param>
     /// <param name="adapter">The Email channel adapter.</param>
     /// <param name="logger">The logger.</param>
-    /// <returns>The sign-in passed on to the sign-in window, or the refusal of the letter — used or not attached.</returns>
+    /// <param name="linkTabCallback">Where the tab of the link goes on with the sign-in (SPEC-016 EM-218): the
+    /// attachment then marks the sign-in as gone on in that tab, and the tab goes to the callback, which asks
+    /// the question there; null — the tab sends the user back to the window.</param>
+    /// <returns>The sign-in passed on to the sign-in window or to the tab of the link, or the refusal of the
+    /// letter — used or not attached.</returns>
     private static async Task<EmailLetterOutcome> ContinueSignInAsync(
         HttpContext httpContext,
         string token,
         EmailActionToken tokenData,
         Transaction transaction,
         IChannelAdapter adapter,
-        ILogger logger)
+        ILogger logger,
+        string? linkTabCallback)
     {
         var services = httpContext.RequestServices;
         var processor = services.GetRequiredService<ChannelInboundProcessor>();
+
+        // The tab of the link that goes on with the sign-in has the attachment mark it so, in that same write.
+        using var linkTabScope = linkTabCallback is null
+            ? null
+            : ChannelInboundProcessor.OpenLinkTabContinuation(transaction.Id);
 
         // CancellationToken.None: the user has acted, and the mailbox must be attached even if the browser
         // goes away — the window waits for it.
@@ -1783,7 +2010,7 @@ public static partial class EmailAuthEndpoints
             ?? await ChannelWebhookPipeline.AttachSignInLetterIdentityAsync(
                 processor,
                 transaction,
-                await BuildPullIdentitySnapshotAsync(services, tokenData, transaction.GetTenantId(), logger),
+                await BuildPullIdentitySnapshotAsync(services, tokenData, transaction, logger),
                 adapter,
                 token,
                 CancellationToken.None);
@@ -1798,12 +2025,61 @@ public static partial class EmailAuthEndpoints
             return new EmailLetterOutcome.Refused(StatusCodes.Status409Conflict);
         }
 
+        if (IsContinuedInLinkTab(attachResult.Value, linkTabCallback))
+        {
+            return await ContinueInLinkTabAsync(services, token, tokenData, linkTabCallback, logger);
+        }
+
         if (!await services.GetRequiredService<IEmailActionTokenStore>().MarkUsedAsync(token, CancellationToken.None))
         {
             return new EmailLetterOutcome.Refused(StatusCodes.Status409Conflict, LetterUsed: true);
         }
 
         return new EmailLetterOutcome.SignInContinued();
+    }
+
+    /// <summary>
+    /// Whether the letter that did its work goes on with the sign-in in the tab of its link (SPEC-016 EM-218):
+    /// the tab asked to, and the sign-in carries the mark the write of this letter put on it — the mark is what
+    /// keeps the sign-in window where it is. A sign-in without it — the write of a parallel letter won — is
+    /// answered as before, and the window goes on.
+    /// </summary>
+    /// <param name="transaction">The sign-in as the write of the letter left it.</param>
+    /// <param name="linkTabCallback">Where the tab of the link goes on with the sign-in; null — it does not.</param>
+    /// <returns>true — the tab of the link goes to the callback.</returns>
+    private static bool IsContinuedInLinkTab(
+        Transaction transaction,
+        [NotNullWhen(true)] string? linkTabCallback) =>
+        linkTabCallback is not null && transaction.SubjectBinding is { ContinuedInLinkTab: true };
+
+    /// <summary>
+    /// Spends the letter whose tab goes on with the sign-in and sends the tab to the callback of the sign-in. A
+    /// letter a parallel request spent first sends the tab there all the same: the sign-in carries the mark and
+    /// the request comes from its browser, so the window stays where it is, and a refusal here would leave the
+    /// sign-in to run out — as after a second press of "Continue", whose first answer the browser dropped.
+    /// </summary>
+    /// <param name="services">The request service provider.</param>
+    /// <param name="token">The action token of the letter.</param>
+    /// <param name="tokenData">The data of the action token.</param>
+    /// <param name="linkTabCallback">The callback of the sign-in, path base included.</param>
+    /// <param name="logger">The logger.</param>
+    /// <returns>The way of the tab to the callback.</returns>
+    private static async Task<EmailLetterOutcome> ContinueInLinkTabAsync(
+        IServiceProvider services,
+        string token,
+        EmailActionToken tokenData,
+        string linkTabCallback,
+        ILogger logger)
+    {
+        var spentHere = await services.GetRequiredService<IEmailActionTokenStore>()
+            .MarkUsedAsync(token, CancellationToken.None);
+
+        logger.LogInformation(
+            "Email confirm: the tab of the link goes on with the sign-in. TransactionId: {TransactionId}, LetterSpentHere: {LetterSpentHere}",
+            tokenData.TransactionId,
+            spentHere);
+
+        return new EmailLetterOutcome.ContinuedInLinkTab(linkTabCallback);
     }
 
     /// <summary>
@@ -1856,8 +2132,8 @@ public static partial class EmailAuthEndpoints
     /// <param name="transaction">The transaction confirmed into the claims completion by this letter
     /// (<see cref="IsClaimCompletionOfLetter"/>) — the only one the page of the completion may be opened for.</param>
     /// <param name="fromFastLink">The request is the GET of the fast link.</param>
-    /// <returns>The form on this device, the "Continue" page of the fast link, the refusal of a used letter or
-    /// the way to the device the sign-in was started on.</returns>
+    /// <returns>The form on this device, the "Continue" page of the fast link, the refusal of a used letter, the
+    /// way to the device the sign-in was started on or, when that device has no browser, to the core page.</returns>
     private static async Task<EmailLetterOutcome> AnswerClaimCompletionAsync(
         HttpContext httpContext,
         string token,
@@ -1881,9 +2157,15 @@ public static partial class EmailAuthEndpoints
         }
 
         // The form is opened where the letter is answered, and the way to the device the sign-in was started
-        // on is the answer when it cannot be (RenderLetterPageAsync and the entry of the code).
-        return formOnThisDevice
-            ? new EmailLetterOutcome.ClaimFormOnThisDevice(transaction.Id)
+        // on is the answer when it cannot be (RenderLetterPageAsync and the entry of the code). A device that
+        // started the sign-in shows no pages: what goes on is on the core page of the question.
+        if (formOnThisDevice)
+        {
+            return new EmailLetterOutcome.ClaimFormOnThisDevice(transaction.Id);
+        }
+
+        return CoreQuestionPage.IsDeviceSignIn(transaction)
+            ? new EmailLetterOutcome.HandedOverToQuestion(transaction.Id)
             : new EmailLetterOutcome.ContinueOnStartDevice();
     }
 

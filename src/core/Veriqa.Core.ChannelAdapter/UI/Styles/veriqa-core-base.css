@@ -178,6 +178,9 @@
     transition: color var(--veriqa-transition-fast);
 }
 .veriqa-text-link:hover { color: var(--veriqa-text); }
+/* An unavailable link - "Send again" of the step of the code while the interval between two mails
+   runs: it names the wait and does not invite a press. */
+.veriqa-text-link:disabled { cursor: default; text-decoration: none; color: var(--veriqa-soft); }
 .veriqa-text-link:focus-visible { outline: 2px solid var(--veriqa-primary); outline-offset: 2px; border-radius: 2px; }
 /* A link the page script hides keeps hidden, as the button does. */
 .veriqa-text-link[hidden] { display: none; }

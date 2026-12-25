@@ -12,19 +12,24 @@ namespace Veriqa.Core.ChannelAdapter.WebProviders.Pages;
 
 /// <summary>
 /// What the page of one session shows: the main block and, above it, the current message of the feed
-/// (<see cref="CurrentFeed"/>), unless the end of the request closed it. The state is derived only from what the adapter can see — its own
-/// store and the state of the transaction in the core; the confirmation mode of the transaction is not
-/// among them, and nothing here depends on the type of the transaction.
+/// (<see cref="CurrentFeed"/>), unless the end of the request closed it, and the way of a tab that came from
+/// the sign-in window or the confirmation page. The state is derived only from what the adapter can see —
+/// its own store and the state of the transaction in the core; the confirmation mode of the transaction is
+/// not among them. What the page shows does not depend on the type of the transaction; the way does, by
+/// the mechanics of OIDC only (<see cref="WebProviderDepartureRule"/>).
 /// </summary>
 /// <param name="Block">Kind of the main block.</param>
 /// <param name="Text">Text of the main block: the outcome or the question; <c>null</c> — a block that
 /// states a text of the page itself.</param>
 /// <param name="Feed">The current message of the feed, unless the end of the request closed it: none or
 /// one.</param>
+/// <param name="Departure">Where the page takes a tab that came from the sign-in window or the
+/// confirmation page (<see cref="WebProviderDepartureRule.ForSessionPage"/>).</param>
 internal sealed record WebProviderPageView(
     WebProviderPageBlock Block,
     string? Text,
-    IReadOnlyList<WebProviderFeedMessage> Feed)
+    IReadOnlyList<WebProviderFeedMessage> Feed,
+    WebProviderDeparture Departure)
 {
     /// <summary>
     /// Separator of the parts of the fingerprint.
@@ -51,6 +56,7 @@ internal sealed record WebProviderPageView(
     /// <item>a question to the account of the session is stored and not answered — the question;</item>
     /// <item>otherwise — waiting.</item>
     /// </list>
+    /// The way of the tab is derived apart from the block, by <see cref="WebProviderDepartureRule.ForSessionPage"/>.
     /// </summary>
     /// <param name="session">The session of the page.</param>
     /// <param name="transaction">The transaction as the store holds it; <c>null</c> — it is gone.</param>
@@ -77,37 +83,39 @@ internal sealed record WebProviderPageView(
             feed = [];
         }
 
+        var departure = WebProviderDepartureRule.ForSessionPage(transaction, now);
+
         // The menu sent after a sign-in already tells the user it went through, so the page adds no
         // outcome line under it.
         if (outcome is not null && OffersActions(feed))
         {
-            return new WebProviderPageView(WebProviderPageBlock.Closed, Text: null, feed);
+            return new WebProviderPageView(WebProviderPageBlock.Closed, Text: null, feed, departure);
         }
 
         if (outcome is not null)
         {
-            return new WebProviderPageView(WebProviderPageBlock.Outcome, outcome, feed);
+            return new WebProviderPageView(WebProviderPageBlock.Outcome, outcome, feed, departure);
         }
 
         if (transaction is not null
             && transaction.IsTerminal()
             && feed.Any(message => message.SentAt >= transaction.UpdatedAt))
         {
-            return new WebProviderPageView(WebProviderPageBlock.Closed, Text: null, feed);
+            return new WebProviderPageView(WebProviderPageBlock.Closed, Text: null, feed, departure);
         }
 
         if (transaction is null || transaction.IsTerminal() || transaction.HasRunOutOfTime(now))
         {
-            return new WebProviderPageView(WebProviderPageBlock.Ended, Text: null, feed);
+            return new WebProviderPageView(WebProviderPageBlock.Ended, Text: null, feed, departure);
         }
 
         // A question put to another account signed in for the same transaction is not this one's.
         if (prompt is { Answered: false } && string.Equals(prompt.ChannelUserId, session.ChannelUserId, StringComparison.Ordinal))
         {
-            return new WebProviderPageView(WebProviderPageBlock.Question, prompt.Text, feed);
+            return new WebProviderPageView(WebProviderPageBlock.Question, prompt.Text, feed, departure);
         }
 
-        return new WebProviderPageView(WebProviderPageBlock.Waiting, Text: null, feed);
+        return new WebProviderPageView(WebProviderPageBlock.Waiting, Text: null, feed, departure);
     }
 
     /// <summary>
@@ -187,7 +195,8 @@ internal sealed record WebProviderPageView(
 
     /// <summary>
     /// Fingerprint of the view — what the page script compares to tell that the page has something new
-    /// to show: the main block with its text and the feed. It names nothing the page does not show to
+    /// to show: the main block with its text, the feed and the way of the tab, so a page that stays shown
+    /// while the way changes is loaded again and takes it. It names nothing the page does not show to
     /// the same browser already.
     /// </summary>
     /// <returns>The fingerprint as lowercase hex.</returns>
@@ -199,7 +208,8 @@ internal sealed record WebProviderPageView(
             Block.ToString(),
             Text ?? string.Empty,
             Feed.Count.ToString(CultureInfo.InvariantCulture),
-            latest.ToString(CultureInfo.InvariantCulture));
+            latest.ToString(CultureInfo.InvariantCulture),
+            Departure.ToString());
 
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(canonical));
 

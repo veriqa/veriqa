@@ -903,7 +903,7 @@ internal sealed class InstagramChannelAdapter : IChannelAdapter, IChannelBotName
             ChannelType = ChannelTypes.Instagram,
             IsBot = false,
             ChannelUserId = userId,
-            DisplayName = name ?? username ?? userId,
+            DisplayName = name ?? username,
             Username = username,
             AvatarUrl = TrimOrNull(profile?.ProfilePic),
             CapturedAt = _timeProvider.GetUtcNow(),

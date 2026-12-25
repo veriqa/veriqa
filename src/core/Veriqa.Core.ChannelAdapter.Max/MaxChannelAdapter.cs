@@ -588,8 +588,8 @@ internal sealed class MaxChannelAdapter : IChannelAdapter, IChannelBotName
                 cancellationToken: cancellationToken);
 
             _logger.LogDebug(
-                "Message sent to user {ChannelUserId}",
-                channelUserId);
+                "Message sent to user {ChannelUserIdHash}",
+                LogMasking.Fingerprint(channelUserId));
 
             var sentMid = sentMessage?.Mid;
             if (string.IsNullOrEmpty(sentMid))
@@ -1613,10 +1613,10 @@ internal sealed class MaxChannelAdapter : IChannelAdapter, IChannelBotName
     /// Builds the user's display name from the available fields.
     /// </summary>
     /// <param name="user">MAX user.</param>
-    /// <returns>Display name.</returns>
-    private static string BuildDisplayName(User user)
+    /// <returns>Display name; null when MAX gives neither a first name nor a username.</returns>
+    private static string? BuildDisplayName(User user)
     {
-        // Prefer FirstName + LastName, then Username, then UserId
+        // Prefer FirstName + LastName, then Username
         if (!string.IsNullOrEmpty(user.FirstName))
         {
             return string.IsNullOrEmpty(user.LastName)
@@ -1624,7 +1624,7 @@ internal sealed class MaxChannelAdapter : IChannelAdapter, IChannelBotName
                 : $"{user.FirstName} {user.LastName}";
         }
 
-        return user.Username ?? user.UserId!.Value.ToString();
+        return user.Username;
     }
 
     /// <summary>

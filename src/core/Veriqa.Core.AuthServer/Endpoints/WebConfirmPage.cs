@@ -116,8 +116,9 @@ internal static class WebConfirmPage
             LeavePath: TransactionStatusMessageFactory.BuildCallbackUrl(sessionId));
 
     /// <summary>
-    /// The question of a confirmation transaction: the neutral title, the question worded from the subject
-    /// of the transaction (<see cref="ResolveQuestionAsync"/>), the routes of its own page and its own address
+    /// The question asked on the question page of the core (<see cref="CoreQuestionPage"/>): the question
+    /// worded from the subject of a confirmation or from the context of a sign-in started by a device
+    /// (<see cref="ResolveQuestionAsync"/>), the title of the act, the routes of that page and its own address
     /// to leave for — answered there by the rules of that page (SPEC-039 C15, R51).
     /// </summary>
     /// <remarks>
@@ -127,17 +128,17 @@ internal static class WebConfirmPage
     /// <paramref name="question"/>, and a second render here would be a second place to keep them
     /// correct (SPEC-039 R8).
     /// </remarks>
-    /// <param name="transaction">The confirmation transaction.</param>
+    /// <param name="transaction">The transaction the question page asks about.</param>
     /// <param name="question">The question, already worded and localized.</param>
     /// <returns>The variant of the page.</returns>
-    public static WebConfirmPageVariant ForConfirmation(Transaction transaction, string question) =>
+    public static WebConfirmPageVariant ForQuestionPage(Transaction transaction, string question) =>
         new(
-            IsSignIn: false,
+            IsSignIn: !string.Equals(transaction.Type, TransactionTypes.Confirmation, StringComparison.Ordinal),
             Question: question,
             ConfirmPath: OidcEndpoints.TransactionConfirmAccept,
             DeclinePath: OidcEndpoints.TransactionConfirmDecline,
             LeavePath: TransactionPageContextBuilder.ConfirmationQuestionUrl(transaction)
-                ?? throw new ArgumentException("The question of a confirmation addresses a confirmation transaction.", nameof(transaction)));
+                ?? throw new ArgumentException("The question page asks about no such transaction.", nameof(transaction)));
 
     /// <summary>
     /// Words the question of the page for either type of transaction (SPEC-007 UI-123) — the one place the
@@ -185,7 +186,6 @@ internal static class WebConfirmPage
                 transaction,
                 ConfirmationSubjectText.RecipientOf(transaction),
                 language,
-                MessageSurfaces.CorePage,
                 cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

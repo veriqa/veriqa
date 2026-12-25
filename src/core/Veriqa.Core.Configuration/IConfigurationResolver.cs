@@ -30,6 +30,10 @@ public interface IConfigurationResolver
     /// </param>
     /// <param name="cancellationToken">Cancellation token; it is propagated, never swallowed.</param>
     /// <returns>Effective value together with the level it was determined at.</returns>
+    /// <exception cref="ConfigValueRejectedException">
+    /// The key declares <see cref="ConfigValueRejectionPolicy.RefuseResolution"/>, and a level it was
+    /// resolved from has no usable value.
+    /// </exception>
     ValueTask<ResolvedValue<T>> ResolveAsync<T>(
         ConfigKey<T> key,
         ResolutionContext context,
@@ -55,6 +59,10 @@ public interface IConfigurationResolver
     /// </param>
     /// <param name="cancellationToken">Cancellation token; it is propagated, never swallowed.</param>
     /// <returns>Effective value together with the level it was determined at.</returns>
+    /// <exception cref="ConfigValueRejectedException">
+    /// The key declares <see cref="ConfigValueRejectionPolicy.RefuseResolution"/>, and a level it was
+    /// resolved from has no usable value.
+    /// </exception>
     ValueTask<ResolvedValue<T>> ResolveAsync<T>(
         ConfigKey<T> key,
         ConfigResolutionScope scope,
@@ -76,6 +84,10 @@ public interface IConfigurationResolver
     /// <param name="context">Resolution context (level identifiers — who owns the values).</param>
     /// <param name="cancellationToken">Cancellation token; it is propagated, never swallowed.</param>
     /// <returns>Filled aggregate together with the verdict of the consistency rule.</returns>
+    /// <exception cref="ConfigValueRejectedException">
+    /// A key of the group declares <see cref="ConfigValueRejectionPolicy.RefuseResolution"/>, and a level it
+    /// was resolved from has no usable value.
+    /// </exception>
     ValueTask<ResolvedGroup<TResult>> ResolveGroupAsync<TResult>(
         ConfigKeyGroup<TResult> group,
         ResolutionContext context,
@@ -91,6 +103,10 @@ public interface IConfigurationResolver
     /// <param name="scope">Scope of resolution, carrying the context and the records already read.</param>
     /// <param name="cancellationToken">Cancellation token; it is propagated, never swallowed.</param>
     /// <returns>Filled aggregate together with the verdict of the consistency rule.</returns>
+    /// <exception cref="ConfigValueRejectedException">
+    /// A key of the group declares <see cref="ConfigValueRejectionPolicy.RefuseResolution"/>, and a level it
+    /// was resolved from has no usable value.
+    /// </exception>
     ValueTask<ResolvedGroup<TResult>> ResolveGroupAsync<TResult>(
         ConfigKeyGroup<TResult> group,
         ConfigResolutionScope scope,

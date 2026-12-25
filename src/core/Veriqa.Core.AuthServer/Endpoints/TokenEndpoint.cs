@@ -1,7 +1,6 @@
 // Copyright (c) Dmitrii Erusov
 // SPDX-License-Identifier: MPL-2.0
 
-using System.Globalization;
 using System.Security.Claims;
 using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Authentication;
@@ -12,10 +11,12 @@ using OpenIddict.Server.AspNetCore;
 using Veriqa.Core.AuthServer.Configuration;
 using Veriqa.Core.AuthServer.Configuration.Resolution;
 using Veriqa.Core.AuthServer.Constants;
+using Veriqa.Core.AuthServer.DeviceAuthorization;
 using Veriqa.Core.AuthServer.Infrastructure;
 using Veriqa.Core.ChannelAdapter.Abstractions;
 using Veriqa.Core.Configuration;
 using Veriqa.Core.Contracts;
+using Veriqa.Core.TransactionEngine.Common;
 using Veriqa.Core.TransactionEngine.Domain;
 using Veriqa.Core.TransactionEngine.Services;
 
@@ -23,8 +24,8 @@ namespace Veriqa.Core.AuthServer.Endpoints;
 
 /// <summary>
 /// OIDC token exchange endpoint (POST /connect/token).
-/// Handles the authorization_code, refresh_token and client_credentials grant types, and the
-/// confirmation token grant (SPEC-039 C51).
+/// Handles the authorization_code, refresh_token and client_credentials grant types, the device code
+/// grant (RFC 8628) and the confirmation token grant (SPEC-039 C51).
 /// </summary>
 public static class TokenEndpoint
 {
@@ -51,10 +52,31 @@ public static class TokenEndpoint
         "The 'transaction_id' parameter is required.";
 
     /// <summary>
-    /// Description of the refusal when the claims of the confirming party could not be built.
+    /// Description of the refusal when the claims of the person could not be built, when the tenant of the
+    /// calling client could not be resolved, or when the settings a refresh token is checked against cannot
+    /// be used.
     /// </summary>
-    private const string ConfirmationGrantServerErrorDescription =
+    private const string TokenIssuanceFailedDescription =
         "The token could not be issued. Try again later.";
+
+    /// <summary>
+    /// Description of the refusal of a device code whose sign-in can no longer be turned into tokens.
+    /// </summary>
+    private const string DeviceGrantInvalidDescription =
+        "The sign-in of this device code is no longer available.";
+
+    /// <summary>
+    /// The single description of a refusal of a refresh token whose <c>sub</c> the application would not
+    /// receive today (SPEC-046 R49). The reason is in the log.
+    /// </summary>
+    private const string RefreshSubjectRejectedDescription =
+        "The refresh token is no longer valid. The user has to sign in again.";
+
+    /// <summary>
+    /// Closing sentence of the warning about a subject that could not be recorded: the tokens of a
+    /// confirmation or of a device are issued whether or not the record was made.
+    /// </summary>
+    private const string IssuedSubjectStoreFailureOutcome = "the tokens are issued.";
 
     private static ILogger GetLogger(HttpContext httpContext)
         => httpContext.RequestServices
@@ -92,12 +114,17 @@ public static class TokenEndpoint
 
         if (request.IsAuthorizationCodeGrantType() || request.IsRefreshTokenGrantType())
         {
-            return await HandleCodeOrRefreshGrantAsync(httpContext);
+            return await HandleCodeOrRefreshGrantAsync(httpContext, request);
         }
 
         if (request.IsClientCredentialsGrantType())
         {
             return HandleClientCredentialsGrant(request);
+        }
+
+        if (request.IsDeviceCodeGrantType())
+        {
+            return await HandleDeviceCodeGrantAsync(httpContext, request);
         }
 
         if (string.Equals(request.GrantType, ConfirmationTokenGrant.GrantType, StringComparison.Ordinal))
@@ -140,7 +167,7 @@ public static class TokenEndpoint
         if (!request.HasScope(OpenIddictConstants.Scopes.OpenId)
             || request.HasScope(OpenIddictConstants.Scopes.OfflineAccess))
         {
-            return ConfirmationGrantError(
+            return GrantError(
                 OpenIddictConstants.Errors.InvalidScope,
                 ConfirmationGrantScopeDescription);
         }
@@ -148,7 +175,7 @@ public static class TokenEndpoint
         var rawTransactionId = (string?)request.GetParameter(ConfirmationTokenGrant.TransactionIdParameter);
         if (string.IsNullOrEmpty(rawTransactionId))
         {
-            return ConfirmationGrantError(
+            return GrantError(
                 OpenIddictConstants.Errors.InvalidRequest,
                 ConfirmationGrantMissingTransactionDescription);
         }
@@ -202,38 +229,31 @@ public static class TokenEndpoint
             return ConfirmationGrantInvalid();
         }
 
-        var scopes = request.GetScopes();
-        var scopeSet = new HashSet<string>(scopes, StringComparer.Ordinal);
-
-        // The avatar of the channel is asked for as /connect/authorize asks for it when it issues the code of
-        // a sign-in: only for the scopes of this request, and the supplemented identity is never stored.
-        var issuedIdentity = await httpContext.RequestServices.GetRequiredService<ChannelAvatarSupplement>()
-            .SupplementAsync(transaction, resolvedIdentity, completion, scopeSet, httpContext.RequestAborted);
-
-        // The claims are built in the attribution context of the transaction, exactly as /connect/authorize
-        // builds them when it issues the code of a sign-in, and bounded by the scope of this request.
-        var claimsMapper = httpContext.RequestServices.GetRequiredService<IClaimsMapper>();
-        var claimsResult = await claimsMapper.MapToClaimsAsync(
-            issuedIdentity,
-            completion,
-            new ClaimsMappingContext(
-                transaction.GetApplicationId(),
-                transaction.GetTenantId(),
-                scopeSet,
-                transaction.GetUiTimeZone()),
-            httpContext.RequestAborted);
-
-        if (claimsResult.IsFailure)
+        // The claims are bounded by the scope of this request. With openid among the scopes the server issues
+        // the identity token next to the access token on its own; without offline_access it issues no refresh
+        // token.
+        var principalResult = await BuildTransactionPrincipalAsync(
+            httpContext, transaction, resolvedIdentity, completion, request.GetScopes());
+        if (principalResult.IsFailure)
         {
             GetLogger(httpContext).LogError(
                 "Claims mapping failed on the confirmation token grant. ClientId: {ClientId}, ErrorCode: {ErrorCode}",
                 request.ClientId,
-                claimsResult.Error.Code);
+                principalResult.Error.Code);
 
-            return ConfirmationGrantError(
+            return GrantError(
                 OpenIddictConstants.Errors.ServerError,
-                ConfirmationGrantServerErrorDescription);
+                TokenIssuanceFailedDescription);
         }
+
+        // The application learns the subject of a confirmation here, as it learns the one of a sign-in with
+        // its code. Recorded before the mark, as there: the mark is the last step of the issuance.
+        await IssuedSubjectRecorder.RecordAsync(
+            httpContext,
+            transaction,
+            principalResult.Value.Subject,
+            GetLogger(httpContext),
+            IssuedSubjectStoreFailureOutcome);
 
         // Of two simultaneous exchanges exactly one wins the mark; the other is told what any redeemed
         // transaction is told.
@@ -242,16 +262,128 @@ public static class TokenEndpoint
             return ConfirmationGrantInvalid();
         }
 
-        var identity = new ClaimsIdentity(
-            claimsResult.Value,
+        GetLogger(httpContext).LogDebug(
+            "Confirmation token issued. TransactionId: {TransactionId}, SubHash: {SubHash}",
+            transactionId.Value.ToString(),
+            LogMasking.Fingerprint(resolvedIdentity.Subject));
+
+        return Results.SignIn(
+            principalResult.Value.Principal,
+            authenticationScheme: OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+    }
+
+    /// <summary>
+    /// Handles the device code grant (RFC 8628 §3.4): issues the tokens of a sign-in a device started, from
+    /// the claims of its transaction.
+    /// </summary>
+    /// <remarks>
+    /// Only an approved device code gets here: a pending, rejected, expired or already redeemed one was
+    /// answered by OpenIddict before the passthrough (see <c>DeviceCodeOutcomeHandler</c>). The tokens are
+    /// issued once because OpenIddict redeems the device code while it signs them, and of two simultaneous
+    /// requests only one redeems it; a failure before that point leaves the code approved, so the next poll
+    /// of the device succeeds.
+    /// </remarks>
+    /// <param name="httpContext">HTTP context.</param>
+    /// <param name="request">OpenIddict request.</param>
+    /// <returns>SignIn result via OpenIddict, or an OIDC error through the server scheme.</returns>
+    private static async Task<IResult> HandleDeviceCodeGrantAsync(HttpContext httpContext, OpenIddictRequest request)
+    {
+        var authResult = await httpContext.AuthenticateAsync(
+            OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+
+        if (authResult.Principal is not { } devicePrincipal
+            || DeviceCodePrincipal.GetTransactionId(devicePrincipal) is not { } transactionId)
+        {
+            return GrantError(OpenIddictConstants.Errors.InvalidGrant, DeviceGrantInvalidDescription);
+        }
+
+        var found = await httpContext.RequestServices.GetRequiredService<ITransactionService>()
+            .GetTransactionAsync(transactionId, httpContext.RequestAborted);
+
+        // The transaction completed when the code was approved; it can only be missing here when its retention
+        // ran out between two attempts to redeem the code.
+        if (found.IsFailure
+            || found.Value is not
+            {
+                State: TransactionState.Completed,
+                ResolvedIdentitySnapshot: { } resolvedIdentity,
+                CompletionSnapshot: { } completion
+            } transaction)
+        {
+            return GrantError(OpenIddictConstants.Errors.InvalidGrant, DeviceGrantInvalidDescription);
+        }
+
+        // The scopes are those the device asked for when the sign-in was started: the token request of this
+        // grant has none of its own, and OpenIddict put the validated set into the code.
+        var principalResult = await BuildTransactionPrincipalAsync(
+            httpContext, transaction, resolvedIdentity, completion, devicePrincipal.GetScopes());
+
+        if (principalResult.IsFailure)
+        {
+            GetLogger(httpContext).LogError(
+                "Claims mapping failed on the device code grant. ClientId: {ClientId}, ErrorCode: {ErrorCode}",
+                request.ClientId,
+                principalResult.Error.Code);
+
+            return GrantError(OpenIddictConstants.Errors.ServerError, TokenIssuanceFailedDescription);
+        }
+
+        // The application learns the subject here, as it does when the code of a browser sign-in is issued.
+        await IssuedSubjectRecorder.RecordAsync(
+            httpContext,
+            transaction,
+            principalResult.Value.Subject,
+            GetLogger(httpContext),
+            IssuedSubjectStoreFailureOutcome);
+
+        GetLogger(httpContext).LogDebug(
+            "Device sign-in tokens issued. TransactionId: {TransactionId}, SubHash: {SubHash}",
+            transactionId.ToString(),
+            LogMasking.Fingerprint(resolvedIdentity.Subject));
+
+        return Results.SignIn(
+            principalResult.Value.Principal,
+            authenticationScheme: OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+    }
+
+    /// <summary>
+    /// Builds the principal the tokens of a completed transaction are issued over: the claims of the person
+    /// from the transaction, the granted scopes and the destinations of every claim.
+    /// </summary>
+    /// <param name="httpContext">HTTP context.</param>
+    /// <param name="transaction">Completed transaction.</param>
+    /// <param name="resolvedIdentity">Identity of the person, taken off the transaction.</param>
+    /// <param name="completion">Completion snapshot of the transaction.</param>
+    /// <param name="scopes">Granted scopes.</param>
+    /// <returns>The principal and the subject it carries, or the failure of the claims mapping.</returns>
+    private static async Task<Result<IssuedPrincipal>> BuildTransactionPrincipalAsync(
+        HttpContext httpContext,
+        Transaction transaction,
+        ResolvedIdentitySnapshot resolvedIdentity,
+        CompletionSnapshot completion,
+        IReadOnlyCollection<string> scopes)
+    {
+        var scopeSet = new HashSet<string>(scopes, StringComparer.Ordinal);
+
+        // The avatar of the channel is asked for as /connect/authorize asks for it when it issues the code of
+        // a sign-in: only for the scopes granted here, and the supplemented identity is never stored.
+        var issuedIdentity = await httpContext.RequestServices.GetRequiredService<ChannelAvatarSupplement>()
+            .SupplementAsync(transaction, resolvedIdentity, completion, scopeSet, httpContext.RequestAborted);
+
+        var claimsResult = await httpContext.RequestServices.GetRequiredService<TransactionClaimsIssuer>()
+            .IssueAsync(transaction, issuedIdentity, completion, scopeSet, httpContext.RequestAborted);
+
+        if (claimsResult.IsFailure)
+        {
+            return Result<IssuedPrincipal>.Failure(claimsResult.Error);
+        }
+
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(
+            claimsResult.Value.PrincipalClaims,
             TokenValidationParameters.DefaultAuthenticationType,
             OpenIddictConstants.Claims.Name,
-            OpenIddictConstants.Claims.Role);
+            OpenIddictConstants.Claims.Role));
 
-        var principal = new ClaimsPrincipal(identity);
-
-        // With openid among the scopes the server issues the identity token next to the access token on
-        // its own; without offline_access it issues no refresh token.
         principal.SetScopes(scopes);
 
         var claimScopes = await CatalogClaimScopes.ResolveAsync(
@@ -265,14 +397,7 @@ public static class TokenEndpoint
             claim.SetDestinations(ClaimDestinationsHelper.GetDestinations(claim, scopeSet, claimScopes));
         }
 
-        GetLogger(httpContext).LogDebug(
-            "Confirmation token issued. TransactionId: {TransactionId}, SubHash: {SubHash}",
-            transactionId.Value.ToString(),
-            LogMasking.Fingerprint(resolvedIdentity.Subject));
-
-        return Results.SignIn(
-            principal,
-            authenticationScheme: OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+        return Result<IssuedPrincipal>.Success(new IssuedPrincipal(principal, claimsResult.Value.Subject));
     }
 
     /// <summary>
@@ -280,7 +405,7 @@ public static class TokenEndpoint
     /// </summary>
     /// <returns>The invalid_grant answer.</returns>
     private static IResult ConfirmationGrantInvalid() =>
-        ConfirmationGrantError(OpenIddictConstants.Errors.InvalidGrant, ConfirmationGrantInvalidDescription);
+        GrantError(OpenIddictConstants.Errors.InvalidGrant, ConfirmationGrantInvalidDescription);
 
     /// <summary>
     /// An OIDC error of the token endpoint, returned the standard way: a challenge of the server scheme
@@ -289,7 +414,7 @@ public static class TokenEndpoint
     /// <param name="error">OIDC error code.</param>
     /// <param name="description">Error description.</param>
     /// <returns>The error answer.</returns>
-    private static IResult ConfirmationGrantError(string error, string description) =>
+    private static IResult GrantError(string error, string description) =>
         Results.Forbid(
             properties: new AuthenticationProperties(new Dictionary<string, string?>
             {
@@ -329,10 +454,12 @@ public static class TokenEndpoint
     /// Handles the authorization_code and refresh_token grant types.
     /// </summary>
     /// <param name="httpContext">HTTP context.</param>
-    /// <returns>SignIn result via OpenIddict.</returns>
-    private static async Task<IResult> HandleCodeOrRefreshGrantAsync(HttpContext httpContext)
+    /// <param name="request">OpenIddict request.</param>
+    /// <returns>SignIn result via OpenIddict, or an OIDC error through the server scheme.</returns>
+    private static async Task<IResult> HandleCodeOrRefreshGrantAsync(HttpContext httpContext, OpenIddictRequest request)
     {
-        // The method extracts the validated principal and sets the claim destinations
+        // The method extracts the validated principal, checks the sub of a refresh token against the settings
+        // in effect and sets the claim destinations
 
         var authResult = await httpContext.AuthenticateAsync(
             OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
@@ -347,7 +474,9 @@ public static class TokenEndpoint
 
         // Per-user rate limiting keyed by sub (TASK-016, SPEC-002).
         // Protection against excessive token exchange by a single user (e.g. refresh spam).
-        // Sub has the format {channel_type}:{channel_user_id} — already normalized (CA-022).
+        // The key is the sub of the token as it was issued: the identifier of the user in the channel
+        // (CA-248), a pseudonym or a subject of the integrator's own. Pseudonyms differ between applications,
+        // so under them the limit counts per application or group of applications (SPEC-046 R1).
         // The partition is scoped to the token-exchange operation so this check does not share
         // the budget with the channel auth-start/confirm checks (see UserAuthRateLimitOperations).
         var sub = claimsPrincipal.GetClaim(OpenIddictConstants.Claims.Subject);
@@ -375,38 +504,58 @@ public static class TokenEndpoint
                         retryAfterSeconds = rateLimitOptions?.Value.UserAuthWindowSeconds ?? 60;
                     }
 
-                    // Write the response directly: OpenIddict maps temporarily_unavailable → HTTP 400
-                    // on the token endpoint (a switch on the error code), so Results.Forbid does not guarantee 429.
-                    // RFC 6749 §5.2: error = "temporarily_unavailable", Cache-Control: no-store, Pragma: no-cache.
-                    // Use the same JSON constant format as OnRejected in AddVeriqaRateLimiting,
-                    // so both paths return a uniform response body.
-                    httpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
-                    httpContext.Response.Headers.RetryAfter =
-                        retryAfterSeconds.ToString(CultureInfo.InvariantCulture);
-                    httpContext.Response.Headers.CacheControl = "no-store";
-                    httpContext.Response.Headers.Pragma = "no-cache";
-                    httpContext.Response.ContentType = "application/json; charset=UTF-8";
-
-                    await httpContext.Response.WriteAsync(
-                        RateLimitOptions.TokenRateLimitErrorJson,
-                        httpContext.RequestAborted);
+                    // Written directly rather than through Results.Forbid, which cannot guarantee a 429.
+                    await OAuthRateLimitResponse.WriteAsync(httpContext, retryAfterSeconds);
 
                     return new AlreadyWrittenResult();
                 }
             }
         }
 
+        // No transaction is left to read the tenant off, so it is resolved from the client, as
+        // /connect/authorize resolves it. A resolver that failed refuses the exchange before the subject check
+        // and before the SignIn below: no token is issued without the tenant, and a refresh token answered
+        // with a server error stays valid for the next attempt.
+        var clientId = request.ClientId;
+        var tenantResolution = await ClientTenantLookup.ResolveWithOutcomeAsync(
+            httpContext, clientId, GetLogger(httpContext));
+        if (tenantResolution.Failed)
+        {
+            return GrantError(OpenIddictConstants.Errors.ServerError, TokenIssuanceFailedDescription);
+        }
+
+        var tenantId = tenantResolution.TenantId;
+
+        // A refresh token may carry a sub made under other settings (SPEC-046 R49). An authorization code is
+        // not checked: the refresh token issued for it is, at its first exchange. Both refusals are answered
+        // before the SignIn below: OpenIddict redeems the token only when it issues the new ones, so a token
+        // answered with a server error stays valid.
+        if (request.IsRefreshTokenGrantType())
+        {
+            // OpenIddict lets no token request without a client_id reach the passthrough.
+            var verdict = await httpContext.RequestServices.GetRequiredService<RefreshSubjectCheck>()
+                .CheckAsync(claimsPrincipal, tenantId, clientId!, GetLogger(httpContext), httpContext.RequestAborted);
+
+            if (verdict is RefreshSubjectVerdict.Rejected)
+            {
+                return GrantError(OpenIddictConstants.Errors.InvalidGrant, RefreshSubjectRejectedDescription);
+            }
+
+            if (verdict is RefreshSubjectVerdict.Unavailable)
+            {
+                return GrantError(OpenIddictConstants.Errors.ServerError, TokenIssuanceFailedDescription);
+            }
+        }
+
         // Compute the destinations taking into account the scopes from the principal and the catalog of the
         // calling client — the tokens of a code or a refresh are issued here, so the gate of the catalog
-        // (SPEC-041 R21) has to hold here too. No transaction is left to read the tenant off, so it is
-        // resolved from the client, as /connect/authorize resolves it.
+        // (SPEC-041 R21) has to hold here too.
         var scopes = claimsPrincipal.GetScopes();
         var scopeSet = new HashSet<string>(scopes, StringComparer.Ordinal);
 
-        var clientId = httpContext.GetOpenIddictServerRequest()?.ClientId;
         var claimScopes = await CatalogClaimScopes.ResolveAsync(
             httpContext.RequestServices.GetRequiredService<IConfigurationResolver>(),
-            await ClientTenantLookup.ResolveAsync(httpContext, clientId, GetLogger(httpContext)),
+            tenantId,
             clientId,
             httpContext.RequestAborted);
 
@@ -419,6 +568,13 @@ public static class TokenEndpoint
             claimsPrincipal,
             authenticationScheme: OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
+
+    /// <summary>
+    /// What the tokens of a completed transaction are issued over.
+    /// </summary>
+    /// <param name="Principal">The principal handed to OpenIddict.</param>
+    /// <param name="Subject">The subject the principal carries.</param>
+    private sealed record IssuedPrincipal(ClaimsPrincipal Principal, IssuedSubject Subject);
 
     /// <summary>
     /// Stub result: the response has already been written to <see cref="HttpContext.Response"/>.

@@ -15,33 +15,21 @@ namespace Veriqa.Core.AuthServer.Infrastructure;
 internal static class ClientTenantLookup
 {
     /// <summary>
-    /// Resolves the tenant of the calling client through the published port.
+    /// Resolves the tenant of the calling client through the published port, and tells a failed resolution
+    /// apart from a client that states no tenant. A null tenant is the single default tenant of the
+    /// installation. A failure is not degraded to null: every transaction carries its tenant, so an entry
+    /// point that would create a transaction or issue a token refuses the request before doing so.
     /// </summary>
     /// <remarks>
-    /// A failing resolver must not fail the request: the tenant is a resolution layer for tenant-level
-    /// configuration keys, not an access boundary (SPEC-003 CA-164), so an unavailable mapping degrades to
-    /// "no tenant stated" — the same answer a self-hosted installation gives — and the fact is logged
-    /// rather than surfaced to the caller. Cancellation is left to propagate: the request is gone.
+    /// Any exception of the resolver is a failure, a timeout the resolver raised on its own included. Only
+    /// the cancellation of the request itself propagates: the request is gone, and nothing is logged. A
+    /// failure is logged here, once, as an error with the client identifier; the entry points add no record
+    /// of their own.
     /// </remarks>
     /// <param name="httpContext">HTTP context (source of the resolver and of the cancellation token).</param>
     /// <param name="clientId">Client identifier of the request.</param>
     /// <param name="logger">Logger of the calling entry point.</param>
-    /// <returns>Tenant identifier, or null when none is stated or the resolution failed.</returns>
-    public static async Task<string?> ResolveAsync(
-        HttpContext httpContext,
-        string? clientId,
-        ILogger logger) =>
-        (await ResolveWithOutcomeAsync(httpContext, clientId, logger)).TenantId;
-
-    /// <summary>
-    /// Resolves the tenant of the calling client like <see cref="ResolveAsync"/>, and tells a failed
-    /// resolution apart from a client that states no tenant — the one caller that needs the difference
-    /// keeps the collected claims store off a sign-in whose tenant is unknown (SPEC-041 E62).
-    /// </summary>
-    /// <param name="httpContext">HTTP context (source of the resolver and of the cancellation token).</param>
-    /// <param name="clientId">Client identifier of the request.</param>
-    /// <param name="logger">Logger of the calling entry point.</param>
-    /// <returns>The tenant (null when none is stated or the resolution failed) and whether it failed.</returns>
+    /// <returns>The tenant (null when none is stated) and whether the resolution failed.</returns>
     public static async Task<ClientTenantResolution> ResolveWithOutcomeAsync(
         HttpContext httpContext,
         string? clientId,
@@ -55,15 +43,12 @@ internal static class ClientTenantLookup
                 await resolver.ResolveTenantAsync(clientId, httpContext.RequestAborted),
                 Failed: false);
         }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
         catch (Exception exception)
+            when (exception is not OperationCanceledException || !httpContext.RequestAborted.IsCancellationRequested)
         {
-            logger.LogWarning(
+            logger.LogError(
                 exception,
-                "Tenant resolution failed for client {ClientId}; the request is resolved without a tenant level",
+                "Tenant resolution failed for client {ClientId}",
                 clientId);
             return new ClientTenantResolution(null, Failed: true);
         }
@@ -74,5 +59,5 @@ internal static class ClientTenantLookup
 /// Answer of <see cref="ClientTenantLookup.ResolveWithOutcomeAsync"/>.
 /// </summary>
 /// <param name="TenantId">Tenant of the client; null — none stated, or the resolution failed.</param>
-/// <param name="Failed">Whether the resolver threw.</param>
+/// <param name="Failed">Whether the resolver failed.</param>
 internal readonly record struct ClientTenantResolution(string? TenantId, bool Failed);

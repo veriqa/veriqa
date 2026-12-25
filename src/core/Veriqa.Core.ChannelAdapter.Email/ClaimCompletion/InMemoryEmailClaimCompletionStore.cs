@@ -119,6 +119,22 @@ internal sealed class InMemoryEmailClaimCompletionStore : IEmailClaimCompletionS
     }
 
     /// <inheritdoc />
+    public Task<TimeSpan> ReadMailWindowLeftAsync(string key, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        lock (_gate)
+        {
+            var now = _timeProvider.GetUtcNow();
+            return Task.FromResult(
+                _counters.TryGetValue(key, out var counter) && now < counter.WindowEndsAt
+                    ? counter.WindowEndsAt - now
+                    : TimeSpan.Zero);
+        }
+    }
+
+    /// <inheritdoc />
     public Task SetCodeAsync(
         string transactionId,
         EmailClaimCode code,

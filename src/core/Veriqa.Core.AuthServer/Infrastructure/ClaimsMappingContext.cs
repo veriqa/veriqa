@@ -12,9 +12,11 @@ namespace Veriqa.Core.AuthServer.Infrastructure;
 /// business receiving.
 /// </para>
 /// <para>
-/// The attribution is what a substituted mapper needs to emit a pairwise subject identifier
-/// (OIDC Core 1.0 section 8.1): the salt of a pairwise <c>sub</c> is per relying party. The built-in
-/// mapper does not read it — its <c>sub</c> is global across relying parties.
+/// Where an application has pseudonyms on, any mapper receives the pseudonym as the subject of the resolved
+/// identity in place of the identifier of the user in the channel, and the real identifier in its claims if the
+/// identity resolution put it there; a <c>sub</c> of its own that it returns is issued as it is (SPEC-046 E43).
+/// One that issues a subject of its own per relying party takes the relying party and the tenant from here. The
+/// built-in mapper reads them only for the catalog of scopes and claims.
 /// </para>
 /// </summary>
 /// <param name="ClientId">OIDC client identifier of the requesting relying party; null when the

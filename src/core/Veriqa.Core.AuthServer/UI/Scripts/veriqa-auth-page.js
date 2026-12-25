@@ -232,6 +232,7 @@
         var channel = selected.getAttribute('data-channel');
         var panel = channel ? panelOf(channel) : null;
         if (panel) panel.classList.remove('veriqa-panel--inactive');
+        placeEmailOrBlock();
     }
 
     // The panel of a channel, by the identifier the server builds from the
@@ -239,6 +240,35 @@
     function panelOf(channelType) {
         return document.getElementById(config.panelElementIdPrefix + channelType);
     }
+
+    // The "OR" block of Email — the divider and the link that opens the
+    // address form — is rendered under the mail-client button of its panel.
+    // Where the panels stand one under another as buttons — the buttons
+    // layout, a phone that shows the tab or the grid markup as buttons, the
+    // state of the "Any channel" tab — the way to the form is one more way in
+    // after every channel button: the block moves after the last panel, so it
+    // does not cut the stack in two. Wherever the panel of Email is open on
+    // its own — its tab, the grid on a desktop — the block goes back under
+    // its button. It is the same element moved between the two places, never
+    // a copy, so its ids stay single on the page. A page of one panel has no
+    // stack. Where the block stands apart from its panel, the stylesheet
+    // hides it by the rules that hide the panels.
+    var emailOrBlock = document.getElementById("veriqa-email-or");
+    var emailOrHome = emailOrBlock ? emailOrBlock.parentNode : null;
+    var channelPanels = emailOrBlock && channelsEl ? channelsEl.querySelectorAll('.veriqa-panel') : [];
+    function placeEmailOrBlock() {
+        if (!emailOrBlock) return;
+        var inStack = channelPanels.length > 1
+            && (isButtonsLayout
+                || (!!anyChannelTab && channelsEl.classList.contains(anyChannelTab.stateClass)));
+        if (inStack) {
+            var lastPanel = channelPanels[channelPanels.length - 1];
+            lastPanel.parentNode.insertBefore(emailOrBlock, lastPanel.nextSibling);
+        } else {
+            emailOrHome.appendChild(emailOrBlock);
+        }
+    }
+    placeEmailOrBlock();
 
     // Binding handlers to the tabs: click plus roving arrow-key navigation
     // (WAI-ARIA Tabs pattern, automatic activation — selection follows focus).
@@ -338,7 +368,7 @@
     var rememberedChannel = null;
 
     // The one point every way of learning that a channel works goes through —
-    // a status of the channel on the window, a tap on the scanner page. Where
+    // a status of the channel on the window, a tap on a link into it. Where
     // the checkbox is on screen only it keeps the channel, and only while it is
     // ticked; elsewhere the hint keeps the channel for the next visit.
     function noteWorkingChannel(channelType) {
@@ -351,9 +381,14 @@
         if (REMEMBER_CHANNEL.hint) writeChannelCookie(REMEMBER_CHANNEL.hint.cookie, channelType);
     }
 
-    // The scanner page hears no answer meant for it: a tap on a link into a
-    // channel is the moment there. The channel is the one whose panel holds
-    // the link.
+    // A tap on a link into a channel is the moment wherever no answer of the
+    // channel will reach the page: on the scanner page, which hears none meant
+    // for it, every such link; on any other page a link into a channel whose
+    // chat is a page of the core, which has no bot to answer — in this very
+    // tab the page is gone, and in the new tab given below for another origin
+    // nothing answers it either. The channel is the one whose panel holds the
+    // link. Bound before that new tab is given, while the selector still finds
+    // the link by its absent target.
     if (REMEMBER_CHANNEL && REMEMBER_CHANNEL.tapSelector) {
         REMEMBER_CHANNEL.channelTypes.forEach(function(channelType) {
             var panel = panelOf(channelType);
@@ -361,6 +396,23 @@
             panel.querySelectorAll(REMEMBER_CHANNEL.tapSelector).forEach(function(link) {
                 link.addEventListener('click', function() { noteWorkingChannel(channelType); });
             });
+        });
+    }
+
+    // A link that takes this very tab into a channel carries the transaction
+    // on by a record in the session storage of the tab, and that storage is
+    // kept per origin: the page of a channel served from another origin than
+    // this page reads none, and this page would be gone. Such a link opens its
+    // channel in a new tab instead, this page staying under it to follow the
+    // transaction. Done before the record is bound by the selector of these
+    // links, which finds them by the absent target, so the record leaves such
+    // a link alone; the tap that remembers the channel is bound above.
+    var DEPARTURE = config.channelDeparture;
+    if (DEPARTURE && channelsEl) {
+        channelsEl.querySelectorAll(DEPARTURE.linkSelector).forEach(function(link) {
+            if (link.origin === window.location.origin) return;
+            link.setAttribute('target', DEPARTURE.newTabTarget);
+            link.setAttribute('rel', DEPARTURE.newTabRel);
         });
     }
 
@@ -583,19 +635,37 @@
     // not go out; the button waits that long and comes back by itself, so the
     // address stays editable and nothing is locked for good. No time stated —
     // the button is back at once.
+    //
+    // The "Send again" link of the step of the code waits along with the
+    // button and names what is left of the wait: a link that led to a button
+    // nobody can press would promise a mail the page does not send.
     var emailResendTimer = null;
     function holdEmailSubmit(seconds) {
         clearTimeout(emailResendTimer);
         emailResendTimer = null;
-        if (!(seconds > 0)) {
-            emailSubmitBtn.disabled = false;
-            return;
-        }
-        emailSubmitBtn.disabled = true;
-        emailResendTimer = setTimeout(function() {
+        var until = seconds > 0 ? Date.now() + seconds * 1000 : 0;
+        function tick() {
             emailResendTimer = null;
-            emailSubmitBtn.disabled = false;
-        }, seconds * 1000);
+            var left = until - Date.now();
+            var held = left > 0;
+            emailSubmitBtn.disabled = held;
+            if (emailResendLink) {
+                emailResendLink.disabled = held;
+                emailResendLink.textContent = held
+                    ? config.texts.emailSendAgainIn.replace('{0}', emailWaitText(left))
+                    : config.texts.emailSendAgain;
+            }
+            if (held) emailResendTimer = setTimeout(tick, Math.min(1000, left));
+        }
+        tick();
+    }
+
+    // The wait as minutes and seconds, rounded up: the link never says 0:00
+    // while it is still unavailable.
+    function emailWaitText(leftMs) {
+        var total = Math.ceil(leftMs / 1000);
+        var sec = total % 60;
+        return Math.floor(total / 60) + ":" + (sec < 10 ? "0" : "") + sec;
     }
 
     // How long the server asks to wait, in seconds: the figure of the answer
@@ -803,10 +873,10 @@
         });
         emailCodeBtn.addEventListener('click', submitEmailCode);
         // "Send again" brings the address step back with the address in its
-        // field; the button of that step sends the next mail once the interval
-        // between two mails allows.
+        // field; the link is available only once the interval between two mails
+        // allows the next one, so the button it leads to is ready to send.
         emailResendLink.addEventListener('click', function() {
-            if (emailCodePending) return;
+            if (emailCodePending || emailResendLink.disabled) return;
             document.getElementById("veriqa-email-msg").style.display = 'none';
             setEmailCodeStep(false);
             var emailInput = document.getElementById("veriqa-email-input");
@@ -882,6 +952,34 @@
             if (!opening) return;
             focusEmailFormField();
         });
+    }
+
+    // The email form sent by the page itself: the relying party named the
+    // address in a way the browser cannot forge, and Email is the only channel
+    // with its form (the server decides and names the storage key). The form
+    // is opened as a tap opens it and sent through its own submit handler, so
+    // the start, its limits and the line of the answer are those of a press.
+    // Once per page address: the address is recorded in the session storage
+    // of the tab before the form goes, and a reload or a return to the page
+    // finds it there and leaves the form filled for a press. A tab whose
+    // storage cannot be written sends nothing by itself: without the record a
+    // reload would send a second mail.
+    var emailAutoSubmit = config.emailAutoSubmit;
+    if (emailAutoSubmit && emailForm) {
+        var pageAddress = window.location.pathname + window.location.search;
+        var sendsNow = false;
+        try {
+            if (window.sessionStorage.getItem(emailAutoSubmit.storageKey) !== pageAddress) {
+                window.sessionStorage.setItem(emailAutoSubmit.storageKey, pageAddress);
+                sendsNow = true;
+            }
+        } catch (e) {
+            // No storage, no record: the form waits for a press.
+        }
+        if (sendsNow) {
+            if (showPullBtn && pullSection && pullSection.style.display === 'none') showPullBtn.click();
+            emailForm.dispatchEvent(new Event('submit', { cancelable: true }));
+        }
     }
 
     // The signal of the chosen channel: a tap on a channel link that carries
@@ -1275,6 +1373,7 @@
     }, {
         returnToWindow: config.returnToSignInWindowText,
         answerInLinkBrowser: config.answerInLinkBrowserText,
+        continuedInLinkTab: config.continuedInLinkTabText,
         processing: msgConfirmed,
         completed: msgSuccess,
         expired: msgExpired,
@@ -1457,6 +1556,34 @@
     // confirming question. Empty when there is none.
     var CONFIRM_URL = config.confirmUrl;
 
+    // A link that takes this very tab into a channel leaves a record in the
+    // session storage of the tab: the page of the channel, come up in this
+    // tab, reads by it which transaction the tab left, where this page would
+    // have gone on — the callback of the sign-in path, or the confirming
+    // question of a page without it — and where this page is, to come back
+    // to. Written on a plain click alone: a link opened into another tab
+    // leaves this page here and no record behind. A storage that refuses the
+    // write leaves no record, and the link is followed all the same. The
+    // record sets no state of the page itself: a page restored from the
+    // back/forward cache carries its transaction on as before the click.
+    if (DEPARTURE && channelsEl) {
+        channelsEl.querySelectorAll(DEPARTURE.linkSelector).forEach(function(link) {
+            link.addEventListener('click', function(event) {
+                if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                var record = {
+                    "tx": sessionId,
+                    "continue": withBase(NAVIGATES_AWAY ? CALLBACK_URL : CONFIRM_URL) || "",
+                    "return": window.location.pathname + window.location.search
+                };
+                try {
+                    window.sessionStorage.setItem(DEPARTURE.storageKey, JSON.stringify(record));
+                } catch (e) {
+                    // Storage unavailable or full: the tab carries no record.
+                }
+            });
+        });
+    }
+
     // Countdown. It is started HERE, below the polling
     // configuration, and not where it is declared: a page whose remainder is
     // already zero verifies with the status URL on its very first tick, and a
@@ -1537,7 +1664,8 @@
                 // Terminal for another reason — the outcome is shown by the one
                 // handler that shows outcomes, expiry wording included nowhere.
                 if (data.state === STATUS_COMPLETED || data.state === STATUS_FAILED) {
-                    handleStatus(data.state, CALLBACK_URL, data.reason_code);
+                    handleStatus(data.state, CALLBACK_URL, data.reason_code, null, false,
+                        data.continued_in_link_tab);
                     return;
                 }
                 // Alive, and the server says how much longer: the local deadline
@@ -1666,6 +1794,11 @@
     // the letter was opened in, and from no other: the question is open there
     // already, and this page stays on its own screen.
     var ANSWER_IN_LINK_BROWSER = config.answerInLinkBrowserText;
+    // The line of a sign-in that went on in the tab the link of its letter was
+    // opened in: that tab is on its way to the callback, so this page does not
+    // leave for it and stays on its own screen. Given only to a page that
+    // leaves for its callback — no other is kept from one.
+    var CONTINUED_IN_LINK_TAB = config.continuedInLinkTabText;
     var returnHintShown = false;
     // A line of a state of the transaction is on the status line — back to
     // the window, or confirmed and processing; the endings stop the page
@@ -1688,17 +1821,22 @@
     // polling. The reason code is the third argument because a Failed status alone
     // does not say whether the user refused; both delivery paths already carry it.
     // The fourth argument is the step of the claims completion — { step, surface } —
-    // and is read only for that status. The fifth tells, with AwaitingWebConfirmation,
-    // that the question takes its answer from one other browser only.
-    function handleStatus(status, redirectUrl, reasonCode, completion, answerBrowserBound) {
+    // and is read only for that status. The fifth tells, with AwaitingWebConfirmation
+    // and with that step, that the question takes its answer from one other browser
+    // only, where the form of the missing claims opens after it. The sixth tells
+    // that the sign-in went on in the tab the link of its letter was opened in:
+    // that tab goes to the callback, and this page stays where it is — on the
+    // question, the missing claims, the completed and the failed sign-in alike.
+    function handleStatus(status, redirectUrl, reasonCode, completion, answerBrowserBound, continuedInLinkTab) {
         if (isTerminal) return;
+        var inLinkTab = !!continuedInLinkTab && !!CONTINUED_IN_LINK_TAB;
 
         // A code of the email form is being checked, and its answer may name
         // the page to go to — the question in this very browser, the form of
         // the claims completion. A status that would send the page elsewhere
         // or put up the line of where the question waits is held until then.
         if (emailCodePending && (status === STATUS_AWAITING_WEB || status === STATUS_CLAIM_COMPLETION)) {
-            deferredEmailStatus = [status, redirectUrl, reasonCode, completion, answerBrowserBound];
+            deferredEmailStatus = [status, redirectUrl, reasonCode, completion, answerBrowserBound, continuedInLinkTab];
             return;
         }
         // The page is leaving for the place the accepted code named: no status
@@ -1711,7 +1849,8 @@
             stateLineShown = true;
             statusBlock.show("processing");
             spinnerEl.style.display = "block";
-        } else if (status === STATUS_AWAITING_WEB) {
+        } else if (status === STATUS_AWAITING_WEB
+            || (status === STATUS_CLAIM_COMPLETION && (answerBrowserBound || inLinkTab))) {
             // The core took the confirming question onto its own page: leave for
             // it right away. The transaction is not terminal — the answer is
             // still ahead — so the countdown is left alone; the navigation guard
@@ -1728,18 +1867,28 @@
             // channel's to give.
             // A question bound to the browser the link of the letter was opened
             // in is open there already and would refuse this one: the page stays
-            // and says where the question is.
+            // and says where the question is. So it does while that browser
+            // collects the missing claims: opened here, the form would be taken
+            // away from the browser the "Yes" was given in.
+            // A sign-in that went on in the tab of the link of its letter has
+            // that tab on its way to the callback, which asks the question or
+            // opens the form there: the page stays and says so.
             dropChosenBack();
-            var leaving = !answerBrowserBound && navigateTo(targetFor(status, redirectUrl), 0);
+            var leaving = !answerBrowserBound && !inLinkTab && navigateTo(targetFor(status, redirectUrl), 0);
             spinnerEl.style.display = leaving ? "block" : "none";
             if (!leaving) {
-                if (answerBrowserBound) showReturnHint("answerInLinkBrowser", ANSWER_IN_LINK_BROWSER);
+                if (inLinkTab) showReturnHint("continuedInLinkTab", CONTINUED_IN_LINK_TAB);
+                else if (answerBrowserBound) showReturnHint("answerInLinkBrowser", ANSWER_IN_LINK_BROWSER);
                 else showReturnHint("returnToWindow", RETURN_HINT);
             }
         } else if (status === STATUS_CLAIM_COMPLETION) {
             // The user confirmed, and the core now waits for missing claims. A page
             // without a callback has no page of the completion to go to and ignores
-            // the status. A page with one leaves for its callback — the page of the
+            // the status — but for a page of a sign-in a device started: there no
+            // browser has a callback, the form is opened on the question page of
+            // the core, and the surface of the sign-in page says it waits for a
+            // page that holds the session.
+            // A page with a callback leaves for its callback — the page of the
             // completion lives there — when the step is the phone (its instruction
             // is on that page), when the web step is shown on this device (the form
             // is that page), or when it is shown on the device that confirmed: the
@@ -1750,7 +1899,12 @@
             // poll tick a no-op.
             // The status line is not rewritten: the sign-in is not complete yet, and
             // "confirmed" would promise an ending the page cannot keep.
-            if (!NAVIGATES_AWAY || !completion) return;
+            if (!completion) return;
+            if (!NAVIGATES_AWAY) {
+                if (completion.surface === CLAIM_SURFACE_INITIATING_PAGE
+                    && navigateTo(CONFIRM_URL, 0)) { spinnerEl.style.display = "block"; }
+                return;
+            }
             if (completion.step === CLAIM_STEP_PHONE
                 || completion.surface === CLAIM_SURFACE_INITIATING_PAGE
                 || completion.surface === CLAIM_SURFACE_CROSS_DEVICE_PAGE) {
@@ -1758,6 +1912,21 @@
             }
         } else if (status === STATUS_COMPLETED) {
             isTerminal = true;
+            if (inLinkTab) {
+                // The sign-in completed in the tab of the link of its letter,
+                // which takes it to the client: this page has nowhere to go and
+                // nothing left to offer. Its last screen is the line of where the
+                // sign-in went, with the channel choice, the countdown and the
+                // button with nothing left to cancel taken away; no navigation.
+                clearTimeout(hopOpenedTimer);
+                stateLineShown = true;
+                statusBlock.show("continuedInLinkTab");
+                markAnswerElsewhere();
+                countdownEl.style.display = "none";
+                if (cancelFormEl) { cancelFormEl.style.display = "none"; }
+                spinnerEl.style.display = "none";
+                return;
+            }
             // The line goes first, ahead of the state, for the focus — as on
             // expiry.
             statusBlock.show("completed");
@@ -1805,12 +1974,16 @@
             // already under way, or "Cancel sign-in" has been sent and the form
             // is taking the page away: the page is leaving all the same, and
             // its screen is left as it stands.
-            if (CALLBACK_URL) {
+            // A sign-in that went on in the tab of the link of its letter has
+            // that tab tell the client, at the callback: this page stays and
+            // ends on its own screen.
+            if (CALLBACK_URL && !inLinkTab) {
                 if (cancelFormEl) { cancelFormEl.style.display = "none"; }
                 if (navigateTo(CALLBACK_URL, 0)) { spinnerEl.style.display = "block"; }
                 return;
             }
-            // The last screen of this page — one with no callback to leave for.
+            // The last screen of this page — one with no callback to leave for,
+            // or one whose sign-in went on in the tab of the link of its letter.
             // The stylesheet drops everything that belonged to the sign-in that
             // did not happen on this one attribute, as it does on expiry; the
             // spinner goes for the reason it does there.
@@ -1867,11 +2040,14 @@
                 // than inside "state". The step of the claims completion is not a
                 // state either, and arrives the same way.
                 if (data && data.claim_completion) {
-                    handleStatus(STATUS_CLAIM_COMPLETION, CALLBACK_URL, data.reason_code, data.claim_completion);
+                    handleStatus(STATUS_CLAIM_COMPLETION, CALLBACK_URL, data.reason_code, data.claim_completion,
+                        data.answer_browser_bound, data.continued_in_link_tab);
                 } else if (data && data.awaiting_web_confirmation) {
-                    handleStatus(STATUS_AWAITING_WEB, CALLBACK_URL, data.reason_code, null, data.answer_browser_bound);
+                    handleStatus(STATUS_AWAITING_WEB, CALLBACK_URL, data.reason_code, null,
+                        data.answer_browser_bound, data.continued_in_link_tab);
                 } else if (data && data.state) {
-                    handleStatus(data.state, CALLBACK_URL, data.reason_code);
+                    handleStatus(data.state, CALLBACK_URL, data.reason_code, null, false,
+                        data.continued_in_link_tab);
                 }
             });
     }
@@ -2157,7 +2333,7 @@
     connection.on(config.hub.statusMethod, function(message) {
         handleStatus(message.status, message.redirectUrl, message.errorCode,
             { step: message.completionStep, surface: message.completionSurface },
-            message.answerBrowserBound);
+            message.answerBrowserBound, message.continuedInLinkTab);
     });
 
     // The automatic launch of the intermediate page reports the opened page and

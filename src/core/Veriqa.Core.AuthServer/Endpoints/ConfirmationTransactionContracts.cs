@@ -113,6 +113,23 @@ internal sealed class ConfirmationTransactionRequest
     /// </remarks>
     [JsonPropertyName("include_channel_entries")]
     public bool? IncludeChannelEntries { get; init; }
+
+    /// <summary>
+    /// The address or identifier of the person being asked (OIDC Core §3.1.2.1 <c>login_hint</c>). Optional;
+    /// a value longer than <see cref="LoginHintParameter.MaxLength"/> characters or carrying control characters
+    /// is dropped without an error, as an optional hint is.
+    /// </summary>
+    /// <remarks>
+    /// The request is authenticated by the credentials of the client, so the hint is a trusted one, as that of
+    /// a pushed authorization request of a sign-in: an address the Email channel takes fills the address form
+    /// of the page of the transaction, and where Email is the only channel offered and its address form is
+    /// available, the page sends the mail itself once, through the same start as a press of the button, with
+    /// its limits. An account provider channel gets the hint to preselect the account; a messenger gets nothing.
+    /// It is a creation parameter: an idempotent repeat that changes it is a conflict, as with any other.
+    /// Personal data: never written to a log, the audit trail or an error message.
+    /// </remarks>
+    [JsonPropertyName("login_hint")]
+    public string? LoginHint { get; init; }
 }
 
 /// <summary>

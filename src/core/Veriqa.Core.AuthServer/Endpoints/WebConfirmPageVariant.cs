@@ -6,7 +6,7 @@ namespace Veriqa.Core.AuthServer.Endpoints;
 /// <summary>
 /// What of the question page of the core (<see cref="WebConfirmPage"/>, SPEC-007 UI-123) depends on the type
 /// of the transaction. Built by <see cref="WebConfirmPage.ForSignIn"/> and
-/// <see cref="WebConfirmPage.ForConfirmation"/> only; the title is the page's own, picked by
+/// <see cref="WebConfirmPage.ForQuestionPage"/> only; the title is the page's own, picked by
 /// <see cref="IsSignIn"/>, and the question comes worded for both types by the one method that words it
 /// (<see cref="WebConfirmPage.ResolveQuestionAsync"/>).
 /// </summary>
@@ -17,7 +17,7 @@ namespace Veriqa.Core.AuthServer.Endpoints;
 /// <param name="ConfirmPath">Root-relative route of "Yes".</param>
 /// <param name="DeclinePath">Root-relative route of "No".</param>
 /// <param name="LeavePath">Root-relative address the watcher takes the browser to once the status no longer
-/// matches the page: the callback of a sign-in, the own address of the question of a confirmation.</param>
+/// matches the page: the callback of a browser sign-in, the own address of the question page otherwise.</param>
 internal sealed record WebConfirmPageVariant(
     bool IsSignIn,
     string Question,

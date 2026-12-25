@@ -20,4 +20,10 @@ internal static class EmailEndpointPaths
     /// page posts the code here, on the same place the address was typed into.
     /// </summary>
     public const string Code = "/auth/email/code";
+
+    /// <summary>
+    /// Endpoint path of the page a link of a letter opens — the path the cookie of the tab of a sign-in letter
+    /// is scoped to (<see cref="OidcConstants.EmailLinkTabCookieName"/>).
+    /// </summary>
+    public const string Confirm = "/auth/email/confirm";
 }

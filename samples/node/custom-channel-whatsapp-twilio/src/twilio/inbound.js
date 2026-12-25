@@ -83,18 +83,17 @@ export function extractAuthTransactionId(text) {
 }
 
 /**
- * The ``identity`` member of an event: the number is the user, the profile name — or the number — is the name.
+ * The ``identity`` member of an event: the number is the user, the profile name is the name —
+ * ``null`` when the sender has none: the number is not a name.
  * The number is the sender's own — WhatsApp delivers the message from it — so it goes out as verified. The
  * built-in WhatsApp channel of Veriqa knows the user by the business-scoped user ID (BSUID) instead; this
  * sample keys the user by the number, so a message without one is dropped.
  */
 export function identityOf(parameters, phone) {
-  const profileName = (single(parameters, InboundParameter.PROFILE_NAME) ?? "").trim();
-  const displayName = profileName || phone;
+  const profileName = (single(parameters, InboundParameter.PROFILE_NAME) ?? "").trim() || null;
   return {
     channel_user_id: phone,
-    display_name: displayName,
-    first_name: displayName,
+    display_name: profileName,
     phone_number: phone,
     phone_number_verified: true,
     is_bot: false,

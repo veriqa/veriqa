@@ -89,7 +89,9 @@ public sealed record SignInSubjectScope
     /// <summary>
     /// Produces the stable fingerprint of the scope a store indexes sign-ins by: SHA-256 over the
     /// length-prefixed UTF-8 form of the four members in the order of their declaration, as 64
-    /// lowercase hexadecimal characters.
+    /// lowercase hexadecimal characters. It is computed without a key, so a third-party store gets the same
+    /// value on every installation; the shipped EF Core and Redis stores index by a keyed fingerprint of the
+    /// same bytes when a master key is set (SPEC-046 R17).
     /// </summary>
     /// <remarks>
     /// The length prefixes keep ("a", "bc") and ("ab", "c") apart. An absent tenant is written as an
@@ -97,6 +99,20 @@ public sealed record SignInSubjectScope
     /// </remarks>
     /// <returns>The fingerprint.</returns>
     public string ToFingerprint()
+    {
+        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+        SHA256.HashData(FingerprintInput(), hash);
+
+        return Convert.ToHexStringLower(hash);
+    }
+
+    /// <summary>
+    /// Writes the bytes every fingerprint of the scope is computed over: the length-prefixed UTF-8 form of the
+    /// four members in the order of their declaration, each prefix a little-endian 32-bit length. A permanent
+    /// format: stored fingerprints depend on it.
+    /// </summary>
+    /// <returns>The bytes of the scope.</returns>
+    internal byte[] FingerprintInput()
     {
         byte[][] fields =
         [
@@ -117,9 +133,6 @@ public sealed record SignInSubjectScope
             offset += fields[index].Length;
         }
 
-        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
-        SHA256.HashData(buffer, hash);
-
-        return Convert.ToHexStringLower(hash);
+        return buffer;
     }
 }

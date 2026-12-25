@@ -30,7 +30,7 @@ internal static class RateLimitCoreValues
     /// validates the option values nor null-checks <paramref name="config"/>: it moves values 1:1.
     /// </summary>
     /// <param name="config">Bound rate-limit options (normally <c>IOptions&lt;RateLimitOptions&gt;.Value</c>).</param>
-    /// <returns>Reader of all 30 rate-limit core values.</returns>
+    /// <returns>Reader of all 34 rate-limit core values.</returns>
     internal static ConfigCoreValues Declare(RateLimitOptions config) =>
         ConfigCoreValues.Declare(provider => Declare(provider, () => config));
 
@@ -41,7 +41,7 @@ internal static class RateLimitCoreValues
     /// <param name="options">Source of the current rate-limit options.</param>
     private static void Declare(IConfigCoreBindings provider, Func<RateLimitOptions> options)
     {
-        // Declare all endpoint (14 permit + 14 window) and UserAuth (permit + window) getters.
+        // Declare all endpoint (16 permit + 16 window) and UserAuth (permit + window) getters.
         provider.RegisterCore(RateLimitConfigKeys.AuthorizePermitLimit, () => options().AuthorizePermitLimit);
         provider.RegisterCore(RateLimitConfigKeys.SignalRPermitLimit, () => options().SignalRPermitLimit);
         provider.RegisterCore(RateLimitConfigKeys.WebhookPermitLimit, () => options().WebhookPermitLimit);
@@ -56,6 +56,8 @@ internal static class RateLimitCoreValues
         provider.RegisterCore(RateLimitConfigKeys.ConfirmationPagesPermitLimit, () => options().ConfirmationPagesPermitLimit);
         provider.RegisterCore(RateLimitConfigKeys.HopResolvePermitLimit, () => options().HopResolvePermitLimit);
         provider.RegisterCore(RateLimitConfigKeys.HopSignalPermitLimit, () => options().HopSignalPermitLimit);
+        provider.RegisterCore(RateLimitConfigKeys.DeviceAuthorizationPermitLimit, () => options().DeviceAuthorizationPermitLimit);
+        provider.RegisterCore(RateLimitConfigKeys.DeviceVerificationPermitLimit, () => options().DeviceVerificationPermitLimit);
         provider.RegisterCore(RateLimitConfigKeys.AuthorizeWindowSeconds, () => options().AuthorizeWindowSeconds);
         provider.RegisterCore(RateLimitConfigKeys.SignalRWindowSeconds, () => options().SignalRWindowSeconds);
         provider.RegisterCore(RateLimitConfigKeys.WebhookWindowSeconds, () => options().WebhookWindowSeconds);
@@ -70,6 +72,8 @@ internal static class RateLimitCoreValues
         provider.RegisterCore(RateLimitConfigKeys.ConfirmationPagesWindowSeconds, () => options().ConfirmationPagesWindowSeconds);
         provider.RegisterCore(RateLimitConfigKeys.HopResolveWindowSeconds, () => options().HopResolveWindowSeconds);
         provider.RegisterCore(RateLimitConfigKeys.HopSignalWindowSeconds, () => options().HopSignalWindowSeconds);
+        provider.RegisterCore(RateLimitConfigKeys.DeviceAuthorizationWindowSeconds, () => options().DeviceAuthorizationWindowSeconds);
+        provider.RegisterCore(RateLimitConfigKeys.DeviceVerificationWindowSeconds, () => options().DeviceVerificationWindowSeconds);
         provider.RegisterCore(RateLimitConfigKeys.UserAuthPermitLimit, () => options().UserAuthPermitLimit);
         provider.RegisterCore(RateLimitConfigKeys.UserAuthWindowSeconds, () => options().UserAuthWindowSeconds);
     }

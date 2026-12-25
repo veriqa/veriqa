@@ -58,10 +58,14 @@ public static class ChannelAdapterBuilderInstagramExtensions
         adapters.Services.AddChannelMultiTenancy();
 
         // Named IHttpClientFactory client of the Instagram API calls. Explicit timeout instead of the
-        // default 100s, so a stuck call on the confirm/decline/expiry path fails fast.
-        adapters.Services.AddHttpClient(
-            InstagramAdapterConstants.HttpClientName,
-            static client => client.Timeout = TimeSpan.FromSeconds(InstagramAdapterConstants.GraphApiTimeoutSeconds));
+        // default 100s, so a stuck call on the confirm/decline/expiry path fails fast. The request
+        // loggers of the factory are removed: the profile read takes the user id in the request path,
+        // and those loggers write the request address.
+        adapters.Services
+            .AddHttpClient(
+                InstagramAdapterConstants.HttpClientName,
+                static client => client.Timeout = TimeSpan.FromSeconds(InstagramAdapterConstants.GraphApiTimeoutSeconds))
+            .RemoveAllLoggers();
 
         // Outbound calls of the channel (the Send API, the user profile read). A singleton, like the
         // adapter that holds it: it keeps no state of a request and resolves the credentials per call.

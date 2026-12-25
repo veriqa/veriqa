@@ -325,9 +325,11 @@ internal static class WebProviderConfigKeys
     /// <summary>
     /// <c>WebProvider:Claims</c> — claims taken from the answer of the provider, a configuration array by
     /// index of entries <c>Source</c> (path of the value, in the form of <see cref="PhoneClaim"/>),
-    /// <c>Claim</c> (a name of <see cref="VeriqaClaimTypes.StandardProfileClaims"/> or one prefixed with
-    /// the channel) and <c>Scopes</c> (asked of the provider only for a sign-in with a requirement to that
-    /// claim). None by default.
+    /// <c>Claim</c> (a name of a field of the profile — <see cref="WebProviderClaimMapping.ProfileFieldClaims"/>,
+    /// whose value fills that field of the identity snapshot before the one the answer of the provider states
+    /// under the standard claims — a name of <see cref="VeriqaClaimTypes.StandardProfileClaims"/>, or one
+    /// prefixed with the channel) and <c>Scopes</c> (asked of the provider only for a sign-in with a
+    /// requirement to that claim). None by default.
     /// </summary>
     public static ConfigKey<IReadOnlyList<WebProviderClaimMapping>> Claims { get; } =
         Core<IReadOnlyList<WebProviderClaimMapping>>(ClaimsMember)

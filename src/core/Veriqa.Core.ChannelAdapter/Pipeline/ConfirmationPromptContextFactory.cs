@@ -92,14 +92,12 @@ internal sealed class ConfirmationPromptContextFactory : IConfirmationPromptCont
         Transaction transaction,
         ConfirmationPromptRecipient recipient,
         string? recipientLocale,
-        string surface,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(recipient);
-        ArgumentNullException.ThrowIfNull(surface);
 
-        var context = await CreateVariantAsync(transaction, recipient, recipientLocale, surface, cancellationToken);
+        var context = await CreateVariantAsync(transaction, recipient, recipientLocale, cancellationToken);
 
         // The brand is stated on every variant alike: it is not an initiator detail, so neither the type
         // of the transaction nor a suppression of the details takes it away from a text.
@@ -113,14 +111,12 @@ internal sealed class ConfirmationPromptContextFactory : IConfirmationPromptCont
     /// <param name="transaction">Transaction the question is asked about.</param>
     /// <param name="recipient">The one the question is asked of.</param>
     /// <param name="recipientLocale">Locale of the current channel event (null — none stated).</param>
-    /// <param name="surface">Surface the question is shown on.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The context, without the brand name.</returns>
     private async Task<ConfirmationPromptContext> CreateVariantAsync(
         Transaction transaction,
         ConfirmationPromptRecipient recipient,
         string? recipientLocale,
-        string surface,
         CancellationToken cancellationToken)
     {
         // The method builds the confirmation context: filters fields by DisplayFields
@@ -152,7 +148,7 @@ internal sealed class ConfirmationPromptContextFactory : IConfirmationPromptCont
         if (string.Equals(transaction.Type, TransactionTypes.Confirmation, StringComparison.Ordinal))
         {
             return await CreateSubjectContextAsync(
-                transaction, recipient, surface, resolutionContext, effectiveLocale, recipientTimeZone, cancellationToken);
+                transaction, recipient, resolutionContext, effectiveLocale, recipientTimeZone, cancellationToken);
         }
 
         var snapshot = transaction.InitiatorContextSnapshot;
@@ -213,8 +209,7 @@ internal sealed class ConfirmationPromptContextFactory : IConfirmationPromptCont
             AnomalyFlag = anomaly.IsAnomalous,
             AnomalyReasonKey = anomaly.ReasonKey,
             // The account asked, the channel it is asked in and the chat of that channel — the masked
-            // identity slots, the channel name and the bot name of the text (SPEC-036 TPL-136). A sign-in
-            // states them on every surface.
+            // identity slots, the channel name and the bot name of the text (SPEC-036 TPL-136).
             ChannelIdentity = recipient.Identity,
             ChannelName = ChannelNameOf(recipient, effectiveLocale),
             BotName = botName,
@@ -238,7 +233,6 @@ internal sealed class ConfirmationPromptContextFactory : IConfirmationPromptCont
     /// </remarks>
     /// <param name="transaction">Transaction being confirmed.</param>
     /// <param name="recipient">The one the question is asked of.</param>
-    /// <param name="surface">Surface the subject is shown on.</param>
     /// <param name="ownership">Ownership context of the transaction, carried by every variant.</param>
     /// <param name="recipientLocale">Effective recipient locale (null — base language).</param>
     /// <param name="recipientTimeZone">Time zone the moments of the subject are shown in (null — UTC
@@ -248,7 +242,6 @@ internal sealed class ConfirmationPromptContextFactory : IConfirmationPromptCont
     private async Task<ConfirmationPromptContext> CreateSubjectContextAsync(
         Transaction transaction,
         ConfirmationPromptRecipient recipient,
-        string surface,
         ResolutionContext ownership,
         string? recipientLocale,
         string? recipientTimeZone,
@@ -289,14 +282,13 @@ internal sealed class ConfirmationPromptContextFactory : IConfirmationPromptCont
         // context takes part in it, whatever the transaction carries, since no display decision was made
         // for it here. The account is the one the question is asked of, exactly as the caller names it —
         // never the snapshot of the transaction in its place: a recipient that knows no account (the mail
-        // of the Email channel) names none, whatever channel the transaction is bound to. Whether the
-        // surface may name it is decided by the assembly of the values.
+        // of the Email channel) names none, whatever channel the transaction is bound to.
         var source = TransactionSlotSource.From(transaction) with
         {
             InitiatorContext = null,
             ChannelIdentity = recipient.Identity
         };
-        var values = TransactionSlotValues.Of(source, message.Contract, outcomeMoment: null, surface);
+        var values = TransactionSlotValues.Of(source, message.Contract, outcomeMoment: null);
 
         TransactionSlotValues.AddChannelName(values, ChannelNameOf(recipient, recipientLocale));
 

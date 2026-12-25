@@ -150,7 +150,7 @@ internal static class HopInterstitialPage
             outcomeWatch.StatusPath,
             outcomeWatch.QuestionPath,
             outcomeWatch.ConfirmedWatchLimit,
-            WatchTexts(content, outcomeWatch.Lines, transitionLine, localizer, texts, contentLanguage),
+            WatchTexts(content, outcomeWatch, transitionLine, localizer, texts, contentLanguage),
             SpareStartCodeDelays.AfterTransitionMilliseconds);
 
         var spare = SpareStartCode(content, nonceAttribute, localizer, texts, contentLanguage);
@@ -288,7 +288,8 @@ internal static class HopInterstitialPage
     /// sign-in window — as on the page of the channel buttons.
     /// </summary>
     /// <param name="content">What the page shows.</param>
-    /// <param name="lines">The lines the page ends on, worded in the content language of the page.</param>
+    /// <param name="outcomeWatch">What the page follows the outcome by: the lines it ends on, worded in the
+    /// content language of the page, and whether it has the question of the core to leave for.</param>
     /// <param name="launched">The line of a begun transition, ready; empty — none.</param>
     /// <param name="localizer">Locale-file localizer.</param>
     /// <param name="texts">Text overrides stated by the transaction's levels.</param>
@@ -296,12 +297,13 @@ internal static class HopInterstitialPage
     /// <returns>The lines.</returns>
     private static HopInterstitialWatchTexts WatchTexts(
         HopInterstitialContent content,
-        TransactionOutcomeLines lines,
+        HopInterstitialOutcomeWatch outcomeWatch,
         string launched,
         IConfirmationPromptLocalizer localizer,
         CorePageTexts texts,
         string contentLanguage)
     {
+        var lines = outcomeWatch.Lines;
         var error = lines.Error ?? texts.Localize(localizer, AuthPageStrings.LoginError, contentLanguage);
 
         // Back from the mail client the mail may already be on its way, so the page asks to wait for the
@@ -310,12 +312,18 @@ internal static class HopInterstitialPage
             ? texts.Localize(localizer, AuthPageStrings.EmailReturnWait, contentLanguage)
             : launched;
 
-        // The question is somewhere else: a sign-in asks it on the sign-in window; a confirmation leaves for
-        // it, unless the answer is taken only from the browser the link of the letter was opened in — the
-        // question is open there already, and the page says so.
-        var questionElsewhere = HopLaunchPageHeading.IsSignIn(content.TransactionType)
-            ? texts.Localize(localizer, AuthPageStrings.ReturnToSignInWindow, contentLanguage)
-            : texts.Localize(localizer, AuthPageStrings.EmailLinkOpenedConfirmation, contentLanguage);
+        // The question is somewhere else: a browser sign-in asks it on the sign-in window. A page that has the
+        // question of the core to leave for leaves for it, unless the answer is taken only from the browser
+        // the link of the letter was opened in — the question is open there already, and the page says so in
+        // the words of the act.
+        var questionElsewhere = texts.Localize(
+            localizer,
+            outcomeWatch.QuestionPath is null
+                ? AuthPageStrings.ReturnToSignInWindow
+                : HopLaunchPageHeading.IsSignIn(content.TransactionType)
+                    ? AuthPageStrings.EmailLinkOpened
+                    : AuthPageStrings.EmailLinkOpenedConfirmation,
+            contentLanguage);
 
         return new HopInterstitialWatchTexts(
             launched,

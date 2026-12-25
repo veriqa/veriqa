@@ -3,9 +3,9 @@
   <!--
     Aspire AppHost of the aspire sample (MODE-NET-2): orchestrates the transaction store and the
     application that embeds Veriqa. The Aspire version matches the core AppHost of this
-    solution (13.4.6): one solution must not carry two Aspire.AppHost.Sdk versions (MSB4240).
+    solution (13.6.5): one solution must not carry two Aspire.AppHost.Sdk versions (MSB4240).
   -->
-  <Sdk Name="Aspire.AppHost.Sdk" Version="13.4.6" />
+  <Sdk Name="Aspire.AppHost.Sdk" Version="13.6.5" />
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -18,6 +18,11 @@
     <SuppressNETCoreSdkPreviewMessage>true</SuppressNETCoreSdkPreviewMessage>
     <!-- The sample is not a public package -->
     <IsPackable>false</IsPackable>
+    <!-- User secrets hold the master key parameter of the sample (Parameters:master-key). -->
+    <UserSecretsId>veriqa-sample-dotnet-aspire-login-apphost</UserSecretsId>
+    <!-- ASPIRE010 asks to turn the Aspire CLI bundle on or to state that it is not used. It is not: DCP and
+         the Dashboard come from the NuGet packages of the SDK, so the AppHost needs no CLI installed. -->
+    <NoWarn>$(NoWarn);ASPIRE010</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
@@ -31,10 +36,10 @@
 
   <ItemGroup>
     <!-- Redis as the orchestrated transaction store (official Aspire integration) -->
-    <PackageReference Include="Aspire.Hosting.Redis" Version="13.4.6" />
-    <!-- Pinned above the version Aspire.Hosting brings through StreamJsonRpc: 2.5.302 is under advisory
-         GHSA-qhrr-8q5h-9q3h (fixed in 2.5.303). Drop once Aspire depends on a fixed version. -->
-    <PackageReference Include="MessagePack" Version="2.5.303" />
+    <PackageReference Include="Aspire.Hosting.Redis" Version="13.6.5" />
+    <!-- Aspire.Hosting 13.6.5 brings 18.1.0, under advisory GHSA-r5w3-c3gf-w53h (fixed in 18.1.2).
+         Drop once Aspire depends on a fixed version. -->
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
   <ItemGroup>

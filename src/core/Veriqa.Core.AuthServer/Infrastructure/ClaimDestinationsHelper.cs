@@ -128,6 +128,14 @@ internal static class ClaimDestinationsHelper
             yield break;
         }
 
+        // The mark of how the sub was made — no token the application reads (SPEC-046 C50). OpenIddict keeps
+        // a claim without destinations in the authorization code and in the refresh token. This branch must
+        // stay above the catalog branch and the default one below: either would hand the mark out.
+        if (string.Equals(claim.Type, SubjectMark.ClaimType, VeriqaClaimTypes.NameComparison))
+        {
+            yield break;
+        }
+
         // auth_time — id_token only (SPEC-002 §5.3)
         if (string.Equals(claim.Type, OpenIddictConstants.Claims.AuthenticationTime, VeriqaClaimTypes.NameComparison))
         {

@@ -28,7 +28,9 @@ namespace Veriqa.Core.Configuration;
 /// would hand the resolution to the levels above it, with no ceiling and no gate over them. Every other
 /// value the deployment stated and got wrong leaves its step unset, as CFG-240 has it. What this type guarantees is only that a broken value in the record of ONE owner
 /// does not leave the resolution path as an exception — there would be nowhere left to decide
-/// anything — and that it never turns a level that always speaks into a silent one.
+/// anything — and that it never turns a level that always speaks into a silent one. The exception is a
+/// key whose owner asked for exactly that (<see cref="ConfigValueRejectionPolicy.RefuseResolution"/>):
+/// its failed read leaves as <see cref="ConfigValueRejectedException"/>, at any level.
 /// </para>
 /// </summary>
 public sealed class PathConfigKeyRegistrar : IRegisterConfigKeys
@@ -49,6 +51,12 @@ public sealed class PathConfigKeyRegistrar : IRegisterConfigKeys
     /// unset and the setting comes from the step or the level below (CFG-240).
     /// </summary>
     private const string LeavesTheStepUnset = "The step of the level is left unset.";
+
+    /// <summary>
+    /// What the warning tells an operator a key declaring
+    /// <see cref="ConfigValueRejectionPolicy.RefuseResolution"/> does after any failed read of its value.
+    /// </summary>
+    private const string RefusesTheResolution = "The setting is refused until the value is corrected.";
 
     /// <summary>
     /// Catalogs of the owners this registrar serves.
@@ -264,6 +272,9 @@ public sealed class PathConfigKeyRegistrar : IRegisterConfigKeys
     /// <param name="path">Address the step resolved to.</param>
     /// <param name="point">Point of the chain handed in by the resolver.</param>
     /// <returns>Layer value of the step.</returns>
+    /// <exception cref="ConfigValueRejectedException">
+    /// The value cannot be read, and the key declares <see cref="ConfigValueRejectionPolicy.RefuseResolution"/>.
+    /// </exception>
     /// <remarks>
     /// A value the parser cannot take is caught HERE, on the boundary of the resolution path. Letting
     /// it out would take a broken entry of one owner out through every resolution that touches the
@@ -281,6 +292,20 @@ public sealed class PathConfigKeyRegistrar : IRegisterConfigKeys
         try
         {
             return declared.StatedAtStep(node, path, point);
+        }
+        // A key that refuses the resolution is asked first, whatever the failure: neither the answer over
+        // a silent record nor an unset step may stand in for the value it states.
+        catch (Exception failure) when (failure is not OperationCanceledException
+            && declared.Key.RefusesResolution)
+        {
+            Report(
+                declared,
+                node,
+                failure is ConfigValueShapeException shape ? shape.Path : path,
+                failure,
+                RefusesTheResolution);
+
+            throw new ConfigValueRejectedException(declared.Name, node.Level);
         }
         // A value stated in a shape the setting is not read from is the ONE failure no parser even got
         // to attempt: the deployment has not been told that what it wrote is outside what the setting
@@ -410,7 +435,7 @@ public sealed class PathConfigKeyRegistrar : IRegisterConfigKeys
     /// <summary>
     /// Names the value that could not be read: the key, the level, the record it came from, the
     /// address of the value and the failure that ended the read — never the value itself. It says what
-    /// the level does next in the words of the mechanism (the two clauses below) rather than as a fact
+    /// the level does next in the words of the mechanism (the clauses above) rather than as a fact
     /// about this key, because the value a level asked again lands on is the key's own answer and this
     /// boundary does not know it.
     /// <para>
@@ -428,7 +453,7 @@ public sealed class PathConfigKeyRegistrar : IRegisterConfigKeys
     /// <param name="node">Subtree the address is relative to.</param>
     /// <param name="path">Address of the value the read refused.</param>
     /// <param name="failure">Failure of the parser.</param>
-    /// <param name="outcome">What the level does next — one of the two clauses of this type.</param>
+    /// <param name="outcome">What the level does next — one of the clauses of this type.</param>
     private void Report<T>(
         DeclaredConfigKey<T> declared,
         ConfigNode node,

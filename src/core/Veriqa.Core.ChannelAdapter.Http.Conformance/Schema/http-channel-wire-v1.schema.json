@@ -591,10 +591,13 @@
     "identity": {
       "description": "Identity of the user in the channel.",
       "type": "object",
-      "required": [ "channel_user_id", "display_name", "is_bot" ],
+      "required": [ "channel_user_id", "is_bot" ],
       "properties": {
         "channel_user_id": { "type": "string" },
-        "display_name": { "type": "string" },
+        "display_name": {
+          "description": "Display name of the user; absent or null when the channel gives none.",
+          "$ref": "#/$defs/nullable_string"
+        },
         "is_bot": { "type": "boolean" },
         "delivery_address": {
           "description": "Delivery address when it differs from channel_user_id.",

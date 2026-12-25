@@ -209,6 +209,14 @@ public sealed class VeriqaAuthServerBuilder
     /// (it is stateless and has no dependencies), and the substitution still wins at every call
     /// order: it is either the only registration of the service or the later one.
     /// </para>
+    /// <para>
+    /// Where the pseudonyms of a client are on (<c>SubjectPseudonym</c>), the custom mapper receives the
+    /// pseudonym in the subject of the resolved identity in place of the identifier of the user in the channel.
+    /// The real identifier is in the claims of the identity if the identity resolution put it there: the
+    /// built-in one puts <c>channel_type</c> and <c>channel_user_id</c>. A mapper that returns the subject it
+    /// received — one that calls the built-in mapper and returns its result, say — issues the pseudonym; a
+    /// <c>sub</c> of its own is issued as the mapper returns it.
+    /// </para>
     /// </summary>
     /// <typeparam name="TMapper">Type of the custom claims mapper.</typeparam>
     /// <returns>The current builder for call chaining.</returns>

@@ -21,6 +21,9 @@ public static class UserAuthRateLimitOperations
     /// <summary>Confirmation check (button press / magic link) — ChannelWebhookPipeline.</summary>
     public const string AuthConfirm = "auth-confirm:";
 
-    /// <summary>Token-exchange check (authorization_code / refresh_token) — TokenEndpoint.</summary>
+    /// <summary>
+    /// Token-exchange check (authorization_code / refresh_token) — TokenEndpoint. Its user key is the
+    /// <c>sub</c> of the token, which is not always in the format above.
+    /// </summary>
     public const string TokenExchange = "token:";
 }

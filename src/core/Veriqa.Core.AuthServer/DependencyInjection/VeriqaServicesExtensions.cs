@@ -8,15 +8,17 @@ using Veriqa.Core.AuthServer.ClaimCompletion;
 using Veriqa.Core.AuthServer.Compatibility;
 using Veriqa.Core.AuthServer.Configuration;
 using Veriqa.Core.AuthServer.Constants;
+using Veriqa.Core.AuthServer.DeviceAuthorization;
 using Veriqa.Core.AuthServer.Endpoints;
 using Veriqa.Core.AuthServer.InitiatorContext;
 using Veriqa.Core.AuthServer.Infrastructure;
 using Veriqa.Core.AuthServer.UI;
 using Veriqa.Core.AuthServer.UI.Services;
+using Veriqa.Core.ChannelAdapter.Abstractions;
 using Veriqa.Core.ChannelAdapter.UI;
 using Veriqa.Core.TransactionEngine.CollectedClaims;
 using Veriqa.Core.TransactionEngine.Events;
-using Veriqa.Core.TransactionEngine.Identity;
+using Veriqa.Core.TransactionEngine.Security;
 using Veriqa.Core.TransactionEngine.Services;
 
 namespace Veriqa.Core.AuthServer.DependencyInjection;
@@ -74,11 +76,12 @@ internal static class VeriqaServicesExtensions
         // it is simply the later registration of a single service.
         services.TryAddSingleton<IClaimsMapper, ClaimsMapper>();
 
-        // Reversible protection of the relying party's expectations (SPEC-039 C23). The engine states
-        // the port and compares the values; the means comes from here, because the key ring belongs to
-        // the host. TryAddSingleton for the same reason as IClaimsMapper above: an integrator that
-        // registered its own protector before AddVeriqa* keeps it.
-        services.TryAddSingleton<IIdentityValueProtector, DataProtectionIdentityValueProtector>();
+        // Reversible protection of the stored values — the relying party's expectations (SPEC-039 C23) and
+        // the fields of a transaction record (SPEC-046 R13). The engine states the port and decides what is
+        // protected; the means comes from here, because the key ring belongs to the host. TryAddSingleton
+        // for the same reason as IClaimsMapper above: an integrator that registered its own protector
+        // before AddVeriqa* keeps it.
+        services.TryAddSingleton<IStoredValueProtector, DataProtectionStoredValueProtector>();
         services.AddHostedService<DatabaseMigrationService>();
         services.AddHostedService<ClientSeeder>();
 
@@ -112,13 +115,30 @@ internal static class VeriqaServicesExtensions
         services.TryAddSingleton<EmailCompletionBlock>();
 
         // The one point where the requirement set of a sign-in transaction is written, on /connect/authorize
-        // (SPEC-041 C35, L48). Scoped: it reads the channel adapters, whose lifetime a host may narrow.
+        // and on the device authorization (SPEC-041 C35, L48). Scoped: it reads the channel adapters, whose
+        // lifetime a host may narrow.
         services.TryAddScoped<ClaimRequirementsBuilder>();
 
+        // The one place a sign-in transaction is created, whoever starts it: a browser or a device (RFC 8628).
+        // Scoped: it holds the requirements builder above.
+        services.TryAddScoped<SignInTransactionCreator>();
+
+        // The limit on device authorization requests. Singleton: it is the counter of the whole instance.
+        services.TryAddSingleton<DeviceAuthorizationRateLimiter>();
+
         // The one place the avatar of the channel is asked for when the claims of a completed transaction
-        // are issued — the authorization code, the link handle exchange and the confirmation token. Scoped
+        // are issued — the authorization code, the link handle exchange, the confirmation token and the tokens
+        // of a device. Scoped
         // for the same reason as the requirements builder above: it reads the channel adapters.
         services.TryAddScoped<ChannelAvatarSupplement>();
+
+        // The one place the claims of a completed transaction are issued at, the subject of the application
+        // included (SPEC-046 R4). Scoped: the mapper and the calculation of a pseudonym may be.
+        services.TryAddScoped<TransactionClaimsIssuer>();
+
+        // The decision on the exchange of a refresh token whose sub may have been made under other settings
+        // (SPEC-046 R49). Scoped for the same reason as the issuer above.
+        services.TryAddScoped<RefreshSubjectCheck>();
 
         // The web step of the claims completion (SPEC-041 L53): the starter the engine asks when the step
         // begins chooses and writes the surface the step is shown on, and sends the link button into the chat
@@ -147,13 +167,20 @@ internal static class VeriqaServicesExtensions
         // Scoped: it answers with the page responder above.
         services.TryAddScoped<IClaimCompletionCrossDevicePage, ClaimCompletionCrossDevicePage>();
 
-        // Startup report on a phone number required where no registered channel can provide it (SPEC-041
+        // Whether the tab a link of a sign-in letter is opened in goes on with the sign-in itself (SPEC-016
+        // EM-218): the page of the link asks it through the port in ChannelAdapter.Abstractions, since it lives
+        // in an assembly without a reference to this one. Scoped: it reads the client record through the
+        // OpenIddict application manager.
+        services.TryAddScoped<ISignInLinkTab, SignInLinkTab>();
+
+        // Startup report on a phone number required where no available channel can provide it (SPEC-041
         // R20): the requirement is accepted, so silence would leave the operator to learn it from refused
         // sign-ins.
         services.AddHostedService<ClaimRequirementsStartupDiagnosticsService>();
 
-        // Startup refusal of an email required where no method of its list is available (SPEC-041 L92,
-        // C96): such a requirement would be lowered on every sign-in without a word, so the start stops.
+        // Startup check of an email required where no method of its list is available (SPEC-041 L92,
+        // C96): such a requirement would be lowered on every sign-in without a word, so the start stops
+        // for the core level, and a client entry that does it is reported with a Warning.
         services.AddHostedService<EmailCompletionStartupValidator>();
 
         // The QR pixel scales outside the range their setting admits are reported by the common

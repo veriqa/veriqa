@@ -58,7 +58,7 @@ Never ship it.
 
 ## Prerequisites
 
-- .NET SDK 10.0+
+- .NET SDK 11.0.1xx and the ASP.NET Core 10 runtime
 - A trusted development certificate — the backend calls `https://localhost:7340`:
 
   ```bash

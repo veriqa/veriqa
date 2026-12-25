@@ -20,6 +20,7 @@
     var STATUS_CLASSES = {
         returnToWindow: "veriqa-status confirmed",
         answerInLinkBrowser: "veriqa-status confirmed",
+        continuedInLinkTab: "veriqa-status confirmed",
         processing: "veriqa-status confirmed",
         completed: "veriqa-status success",
         expired: "veriqa-status error",

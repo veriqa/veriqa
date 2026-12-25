@@ -36,6 +36,13 @@ namespace Veriqa.Core.AuthServer.HopMode;
 /// window (SPEC-025 HOP-186) — is told so once, and its watch goes on: the outcome is still to come.
 /// </para>
 /// <para>
+/// A sign-in that waits for missing claims on the page of the sign-in takes the page to the same place: for
+/// a sign-in started by a device that place opens the form. The page of a browser sign-in has nowhere to go,
+/// and its watch goes on. Where the status says the answer is taken from one other browser only, the form
+/// opens in that browser after the "Yes", so the page is told what it is told about the question itself and
+/// its watch goes on to the outcome of the whole sign-in.
+/// </para>
+/// <para>
 /// A pending transaction whose answer is awaited in the channel says so by a field of its own as well —
 /// the predicate under which the hub tells a subscribed page that the channel answered. The page is told
 /// once and the watch goes on: the outcome is still to come (SPEC-025 HOP-194).
@@ -61,9 +68,20 @@ internal static class TransactionOutcomeWatchScript
 
     /// <summary>
     /// Field of the status that tells the question takes its answer from one other browser only — the one
-    /// the link of the letter was opened in: the page then does not leave for it.
+    /// the link of the letter was opened in: the page then leaves neither for it nor for the form of the
+    /// missing claims that opens there after it.
     /// </summary>
     private const string AnswerBrowserBoundField = "answer_browser_bound";
+
+    /// <summary>
+    /// Field of the status that states the step of the claims completion and the surface of its form.
+    /// </summary>
+    private const string ClaimCompletionField = "claim_completion";
+
+    /// <summary>
+    /// Field of <see cref="ClaimCompletionField"/> that names the surface of the form.
+    /// </summary>
+    private const string ClaimCompletionSurfaceField = "surface";
 
     /// <summary>
     /// Field of the status by which a pending transaction says its answer is awaited in the channel.
@@ -105,12 +123,14 @@ internal static class TransactionOutcomeWatchScript
     /// <item><description><c>confirmedWatchLimitMs</c> — how long the page goes on asking after it saw the
     /// transaction confirmed, in milliseconds (<see cref="ConfirmedWatchLimit"/>).</description></item>
     /// <item><description><c>onQuestion()</c> — the core is asking the confirming question on its own
-    /// page, and the question takes its answer from this browser as well; called once, and the watch ends.
+    /// page, and the question takes its answer from this browser as well, or the form of the missing claims
+    /// waits for a page of the session, this browser among them; called once, and the watch ends.
     /// <c>null</c> — the page has no such page to leave for, and the watch goes on.</description></item>
     /// <item><description><c>onQuestionElsewhere()</c> — the core is asking the confirming question on its
     /// own page, and the page does not leave for it: it has no such page to leave for (<c>onQuestion</c> is
     /// <c>null</c>), or the status says the answer is taken only from the browser the link of the letter
-    /// was opened in (<c>answer_browser_bound</c>); called once, the watch goes on.</description></item>
+    /// was opened in (<c>answer_browser_bound</c>) — the same while that browser collects the missing
+    /// claims; called once, the watch goes on.</description></item>
     /// <item><description><c>onAnswerAwaited()</c> — the answer is awaited in the channel; called once, the
     /// watch goes on.</description></item>
     /// <item><description><c>onConfirmed()</c> — the transaction is confirmed and is being completed;
@@ -126,6 +146,7 @@ internal static class TransactionOutcomeWatchScript
           var pollIntervalMs = {{PollIntervalMilliseconds.ToString(CultureInfo.InvariantCulture)}};
           var confirmedState = {{JsonSerializer.Serialize(TransactionState.Confirmed.ToString())}};
           var completedState = {{JsonSerializer.Serialize(TransactionState.Completed.ToString())}};
+          var claimFormSurface = {{JsonSerializer.Serialize(WebStepSurface.InitiatingPage.ToString())}};
           var endedStates = {{States(TransactionState.Expired, TransactionState.Failed)}};
           var ended = false;
           var watching = false;
@@ -146,10 +167,12 @@ internal static class TransactionOutcomeWatchScript
             } else if (status.state === confirmedState && confirmedAt === null) {
               confirmedAt = Date.now();
               onConfirmed();
-            } else if (status.{{AwaitingWebConfirmationField}} && onQuestion && !status.{{AnswerBrowserBoundField}}) {
+            } else if (onQuestion && !status.{{AnswerBrowserBoundField}}
+                && (status.{{AwaitingWebConfirmationField}} || (status.{{ClaimCompletionField}}
+                  && status.{{ClaimCompletionField}}.{{ClaimCompletionSurfaceField}} === claimFormSurface))) {
               ended = true;
               onQuestion();
-            } else if (status.{{AwaitingWebConfirmationField}} && !questionElsewhereTold) {
+            } else if ((status.{{AwaitingWebConfirmationField}} || status.{{AnswerBrowserBoundField}}) && !questionElsewhereTold) {
               questionElsewhereTold = true;
               onQuestionElsewhere();
             } else if (status.{{AwaitingAnswerInChannelField}} && !answerAwaitedTold) {

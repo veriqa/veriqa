@@ -3,8 +3,11 @@
 //
 // Client script of the page of a web provider channel: it draws the slider that takes "Yes" where
 // the page asks for it, and it watches the state of the page and reloads the page when the state
-// changes, so a question, a message or an outcome shows without a manual reload. Without the script
-// the page shows its state as rendered and answers by plain forms.
+// changes, so a question, a message or an outcome shows without a manual reload. In a tab the sign-in
+// window or the confirmation page sent to the channel, it takes the way the page names as soon as the
+// page loads: on to where that page would have gone, or back to it. In a tab the page of the direct way
+// into the channel sent here, a refusal of the provider cancels the transaction instead of going back.
+// Without the script the page shows its state as rendered and answers by plain forms.
 //
 // The file ships as an embedded resource of Veriqa.Core.ChannelAdapter.WebProviders and is INLINED
 // into the generated document inside a <script> tag carrying the page's CSP nonce. Every comment of
@@ -148,11 +151,113 @@
     var page = document.getElementById("veriqa-web-provider-page");
     if (!page) return;
 
-    // The request is over and nothing follows it on this page: the tab is closed at once, and the page
-    // under it, when there is one, shows the outcome. A tab the browser keeps open - among them the tab
-    // the scanner page navigated to the channel - shows this page as it is. The attribute is emitted
-    // from WebProviderPageFields.ClosesTabAttribute; rename both together.
-    if (page.hasAttribute("data-closes-tab")) {
+    // The mark the sign-in window, the confirmation page or the page of the direct way into the channel
+    // left in this tab when it sent the tab to the channel. The key is spelled by the script of the
+    // sign-in window too, and the attributes and their values are emitted from WebProviderPageFields
+    // (DepartureTransactionAttribute, DepartureAttribute, DepartureContinue, DepartureReturn,
+    // DepartureRefused); rename them together.
+    var departureKey = "veriqa.channel-departure";
+
+    // The entry of this tab for the transaction of the page; null - none, another transaction's, or a
+    // storage that cannot be read.
+    function readDeparture() {
+        var transactionId = page.getAttribute("data-departure-tx");
+        if (!transactionId) return null;
+        try {
+            var entry = JSON.parse(window.sessionStorage.getItem(departureKey) || "null");
+            return entry && typeof entry === "object" && entry.tx === transactionId ? entry : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    // A path of this site from its root; a protocol-relative address names another site.
+    function isRootPath(url) {
+        return typeof url === "string"
+            && url.charAt(0) === "/"
+            && url.charAt(1) !== "/"
+            && url.charAt(1) !== "\\";
+    }
+
+    // Leaves for an address of the entry once: the entry goes first, so the page left for does not
+    // find it again. The page is replaced in the history of the tab, so going back does not land on it.
+    function leaveFor(url) {
+        try {
+            window.sessionStorage.removeItem(departureKey);
+        } catch (e) {
+            // A storage that cannot be written is no reason to stay.
+        }
+        window.location.replace(url);
+    }
+
+    // The cancel of the transaction the page of the direct way into the channel names in the mark: no
+    // page is under such a tab to go back to after a refusal of the provider. null - the mark names none,
+    // or not in its form.
+    function cancelOf(entry) {
+        var cancel = entry["cancel"];
+        if (!cancel || typeof cancel !== "object" || !isRootPath(cancel.url)
+            || !cancel.fields || typeof cancel.fields !== "object") {
+            return null;
+        }
+        return cancel;
+    }
+
+    // Takes the cancel. A sign-in has a callback that tells its client the end: the cancel is posted
+    // from here, and the tab goes on to the callback, which carries the refusal to the client. A
+    // confirmation has none: the tab posts the cancel itself and shows its answer, the receipt of the
+    // refusal. The entry goes first, so the page left for does not find it again. A post that does not
+    // reach the server leaves the tab on this page.
+    function cancelBy(cancel) {
+        try {
+            window.sessionStorage.removeItem(departureKey);
+        } catch (e) {
+            // A storage that cannot be written is no reason to stay.
+        }
+        var names = Object.keys(cancel.fields);
+        if (isRootPath(cancel.next)) {
+            var body = new URLSearchParams();
+            names.forEach(function(name) { body.append(name, String(cancel.fields[name])); });
+            fetch(cancel.url, { method: "POST", body: body, credentials: "same-origin", cache: "no-store", redirect: "manual" })
+                .then(function() { window.location.replace(cancel.next); })
+                .catch(function() {
+                    // The cancel did not reach the server: the tab stays on the refusal.
+                });
+            return;
+        }
+        var form = document.createElement("form");
+        form.method = "post";
+        form.action = cancel.url;
+        names.forEach(function(name) {
+            var field = document.createElement("input");
+            field.type = "hidden";
+            field.name = name;
+            field.value = String(cancel.fields[name]);
+            form.appendChild(field);
+        });
+        document.body.appendChild(form);
+        form.submit();
+    }
+
+    var departure = readDeparture();
+    if (departure) {
+        var way = page.getAttribute("data-departure");
+        var cancel = way === "refused" ? cancelOf(departure) : null;
+        if (cancel) {
+            cancelBy(cancel);
+            return;
+        }
+        var target = way === "continue" ? departure["continue"]
+            : way === "return" || way === "refused" ? departure["return"] : "";
+        if (isRootPath(target)) {
+            leaveFor(target);
+            return;
+        }
+        // No page is under this tab: it shows the outcome and is not closed.
+    } else if (page.hasAttribute("data-closes-tab")) {
+        // The request is over and nothing follows it on this page: the tab is closed at once, and the
+        // page under it, when there is one, shows the outcome. A tab the browser keeps open - among them
+        // the tab the scanner page navigated to the channel - shows this page as it is. The attribute is
+        // emitted from WebProviderPageFields.ClosesTabAttribute; rename both together.
         window.close();
     }
 

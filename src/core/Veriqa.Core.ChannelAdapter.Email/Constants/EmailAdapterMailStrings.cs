@@ -295,6 +295,13 @@ internal static class EmailAdapterMailStrings
     public const string PullFormSendAgainButton = "Send again";
 
     /// <summary>
+    /// The text the "Send again" link of the step of the code takes while the interval between two mails runs:
+    /// the link is unavailable and names the wait. <c>{0}</c> — the wait as minutes and seconds. Shared Natural
+    /// Key with the same link of the sign-in window.
+    /// </summary>
+    public const string PullFormSendAgainIn = "Send again in {0}";
+
+    /// <summary>
     /// API error: unsupported request content type.
     /// </summary>
     public const string ApiErrorUnsupportedContentType = "Unsupported content type.";
@@ -497,6 +504,7 @@ internal static class EmailAdapterMailStrings
         PullFormSubmitCode,
         PullFormSubmitLinkAndCode,
         PullFormSendAgainButton,
+        PullFormSendAgainIn,
         PullFormCodeSent,
         PullFormCodeAriaLabel,
         PullFormCodeConfirm,

@@ -290,8 +290,8 @@ public sealed class PseudoChannelAdapter : IChannelAdapter, IChannelDisplayMetad
     }
 
     /// <summary>
-    /// Builds the identity snapshot from the claims the host relayed. The display name falls back
-    /// from the full name to the email and then to the subject — a snapshot is never nameless.
+    /// Builds the identity snapshot from the claims the host relayed. Without a full name the
+    /// snapshot states no display name: an email or a subject identifier is not a name.
     /// </summary>
     /// <param name="payload">Relay webhook body.</param>
     /// <param name="subject">Subject identifier, already checked to be present.</param>
@@ -302,7 +302,7 @@ public sealed class PseudoChannelAdapter : IChannelAdapter, IChannelDisplayMetad
             ChannelType = _options.ChannelType,
             IsBot = false,
             ChannelUserId = subject,
-            DisplayName = FirstNonBlank(payload.Name, payload.Email) ?? subject,
+            DisplayName = payload.Name,
             FirstName = payload.GivenName,
             LastName = payload.FamilyName,
             Email = payload.Email,
@@ -312,15 +312,4 @@ public sealed class PseudoChannelAdapter : IChannelAdapter, IChannelDisplayMetad
             CapturedAt = _timeProvider.GetUtcNow(),
             AdapterVersion = PseudoChannelConstants.AdapterVersion
         };
-
-    /// <summary>
-    /// Returns the first value that is neither null nor whitespace.
-    /// </summary>
-    /// <param name="first">First candidate.</param>
-    /// <param name="second">Second candidate.</param>
-    /// <returns>The first non-blank value, or null.</returns>
-    private static string? FirstNonBlank(string? first, string? second)
-        => !string.IsNullOrWhiteSpace(first) ? first
-            : !string.IsNullOrWhiteSpace(second) ? second
-            : null;
 }

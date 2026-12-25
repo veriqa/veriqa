@@ -14,7 +14,7 @@ namespace Veriqa.Core.AuthServer.Infrastructure;
 /// Supplies the avatar of the channel user to the resolved identity an issuance maps its claims from,
 /// asking the optional <see cref="IChannelAvatarSource"/> of the channel of the transaction. Every surface
 /// that maps the claims of a completed transaction — the authorization code, the link handle exchange and
-/// the confirmation token — calls this one place right before <see cref="IClaimsMapper.MapToClaimsAsync"/>,
+/// the confirmation token — calls this one place right before <see cref="TransactionClaimsIssuer.IssueAsync"/>,
 /// so a sign-in and a confirmation get the avatar on the same terms.
 /// </summary>
 /// <remarks>

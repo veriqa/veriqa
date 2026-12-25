@@ -61,7 +61,8 @@ namespace Veriqa.Core.AuthServer.UI;
 /// tabs, "Any channel" included (SPEC-025 HOP-187);
 /// </description></item>
 /// <item><description>the page remembers the type of the channel that has worked — the answer of its bot, the
-/// opened link or the received mail of Email, the tap on the scanner page — in a cookie of the host, and takes
+/// opened link or the received mail of Email, the tap on the scanner page, the tap on a link that takes any other
+/// page away in its own tab — in a cookie of the host, and takes
 /// a value into account only where it is a channel of the page. The hint puts that channel forward on the next
 /// visit (SPEC-025 HOP-146, HOP-187). The checkbox of a page of the unified QR code, shown on a desktop alone,
 /// keeps it only while ticked and deletes it once unticked, and the page that shows the checkbox writes no
@@ -71,6 +72,13 @@ namespace Veriqa.Core.AuthServer.UI;
 /// started and taken off the page by the first answer of a channel, as the way back of the started hop is
 /// (SPEC-025 HOP-170, HOP-180);
 /// </description></item>
+/// <item><description>the sign-in window and the entry page of a confirmation open a channel whose chat is a page
+/// of the core in their own tab, and a plain click on that link leaves a record in the session storage of the
+/// tab — the session of the page, where it would go on and its own address
+/// (<see cref="AuthPageScriptChannelDeparture"/>) — by which the page of the channel carries the transaction on
+/// in that tab or comes back to the page; a storage that refuses it leaves none, and the scanner page writes
+/// none (SPEC-025 HOP-186). A channel served from another origin than the page opens in a new tab instead,
+/// as that storage is kept per origin;</description></item>
 /// <item><description>on the scanner page of the unified hop QR code the first hop code leaves the channel
 /// buttons on screen, a tap on a channel link sends <c>channel_launched</c> with the type of the channel by
 /// <c>sendBeacon</c> to the address of the document (SPEC-025 HOP-156);</description></item>
@@ -136,6 +144,20 @@ namespace Veriqa.Core.AuthServer.UI;
 /// a sent link the address stays editable and the button, renamed to a repeated sending, is held for the
 /// interval the server names — in the answer, or in <c>Retry-After</c> of a refusal for asking too
 /// soon — and comes back by itself;</description></item>
+/// <item><description>the "OR" block of Email — the divider and the link that opens the address form — stands
+/// after the last channel panel wherever the panels stand one under another without a tab strip (the buttons
+/// layout, a phone showing the tabs or the grid as buttons, the state of the "Any channel" tab) and under the
+/// mail-client button of its own panel wherever that panel is open on its own; it is one element moved between
+/// the two places, never a copy (SPEC-025 HOP-205);</description></item>
+/// <item><description>a status that says the sign-in went on in the tab the link of its letter was opened in
+/// keeps the page from its callback on <c>AwaitingWebConfirmation</c>, a step of the claims completion,
+/// <c>Completed</c> and <c>Failed</c>, from either delivery path: the page shows the line of that tab and takes
+/// the channel choice away, ends on <c>Completed</c> without the countdown, the cancel button and the spinner,
+/// and shows its line of the refusal on <c>Failed</c> (SPEC-007 UI-136, SPEC-016 EM-218);</description></item>
+/// <item><description>the email form is sent by the page itself when the server names a trusted address hint
+/// for a page whose only channel is Email with its address form available: through its own submit handler, as
+/// a press sends it, once per page address recorded in the session storage of the tab, and not at all when
+/// that storage refuses the record (SPEC-016 EM-221);</description></item>
 /// <item><description>a clipped third-party label gets the tooltip of the contour
 /// (SPEC-015 §4.16).</description></item>
 /// </list>

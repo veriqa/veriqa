@@ -18,7 +18,7 @@ namespace Veriqa.Core.AuthServer.HopMode;
 /// per-channel switch.
 /// </summary>
 /// <remarks>
-/// It writes nothing and asks no adapter for a target. Scoped: the channel set is selected over the
+/// It changes no state and asks no adapter for a target. Scoped: the channel set is selected over the
 /// channel adapters, whose lifetime a host may narrow to the request.
 /// </remarks>
 internal sealed class HopUnifiedMode

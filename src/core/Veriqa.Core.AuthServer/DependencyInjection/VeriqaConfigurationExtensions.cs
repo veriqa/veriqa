@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 
 using Veriqa.Core.AuthServer.Configuration;
 using Veriqa.Core.AuthServer.Configuration.Resolution;
+using Veriqa.Core.AuthServer.DeviceAuthorization;
 using Veriqa.Core.AuthServer.HopMode;
 using Veriqa.Core.AuthServer.UI;
 using Veriqa.Core.ChannelAdapter.MultiTenancy;
@@ -38,15 +39,9 @@ internal static class VeriqaConfigurationExtensions
             .AddOptionsWithValidateOnStart<VeriqaOptions>()
             .Bind(configuration.GetSection(VeriqaOptions.SectionName));
 
-        // Handed the configuration instance the options are bound from — the one the integrator
-        // supplied — rather than whatever the container resolves for IConfiguration: the validator
-        // judges the TEXT the deployment wrote for the claim levels of a client entry, and a host that
-        // supplied a subsection would otherwise be judged over a root where that section is not there
-        // at all.
         services.AddSingleton<IValidateOptions<VeriqaOptions>>(
             provider => new VeriqaOptionsValidator(
-                provider.GetRequiredService<IAuthPageLanguageRegistry>(),
-                configuration));
+                provider.GetRequiredService<IAuthPageLanguageRegistry>()));
 
         // The QR group of the sign-in page section — the ONE part of Veriqa:AuthPageDesign still read as
         // an input record, and it is bound on the section it names itself rather than as a field of the
@@ -164,6 +159,10 @@ internal static class VeriqaConfigurationExtensions
         // The pages the resolve endpoint answers with. Scoped: the branding resolver they read declares the
         // external resources of the request it serves.
         services.TryAddScoped<HopResolvePages>();
+
+        // The answer to a code presented at the verification address of a device sign-in (RFC 8628 §3.3):
+        // one more way into the resolve route, so it stands beside it. Scoped, as the pages above.
+        services.TryAddScoped<DeviceCodeVerification>();
 
         // The observations of a person's presentation (SPEC-025 §7.2 steps 4–5): the collector of the
         // scanning-device context over the reading of the request shared with the initiator context

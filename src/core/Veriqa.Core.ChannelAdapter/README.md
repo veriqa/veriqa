@@ -217,8 +217,9 @@ the expiry event that consumes them has had time to be published.
 | Viber | Viber Bot API (webhook) | Verified against a mock of the Bot API only. |
 | Email | SMTP or a custom sender (via DI) | A magic link or the one-tap email, not a pushed prompt. |
 
-A third-party channel is registered exactly the same way — through `AddChannel` on the same builder;
-see the [custom channel adapter guide](https://veriqa.app/docs/guides/custom-channel-adapter). Nothing in this package treats a shipped channel
+A third-party channel is registered exactly the same way — through `AddChannel` on the same builder —
+and declared in the host with a `CoreChannelDeclaration`: without it the sign-in page does not offer
+the channel. See the [custom channel adapter guide](https://veriqa.app/docs/guides/custom-channel-adapter). Nothing in this package treats a shipped channel
 differently from one you wrote.
 
 ## WhatsApp: the shipped providers and a custom one

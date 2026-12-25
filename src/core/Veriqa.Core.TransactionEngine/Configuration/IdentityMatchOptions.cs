@@ -53,6 +53,13 @@ public sealed class ComparableIdentityType
     /// resolution produced them, so the name comes from this declaration rather than from a
     /// case-insensitive guess.
     /// </summary>
+    /// <remarks>
+    /// The name <c>sub</c> is the <c>sub</c> the application of the transaction receives, not a claim of the
+    /// resolved identity (SPEC-046 R8): a pseudonym where pseudonyms are on, otherwise the subject of the
+    /// resolved identity, whatever claims mapper is registered. When that <c>sub</c> cannot be calculated, the
+    /// transaction ends in a failure rather than "nothing matched" (L53, E37). A claims mapper that returns a
+    /// <c>sub</c> of its own is not followed: the comparison need not agree with that <c>sub</c> (E43).
+    /// </remarks>
     public string ClaimName { get; set; } = string.Empty;
 
     /// <summary>

@@ -20,7 +20,13 @@ public interface IClaimsMapper
     /// <summary>
     /// Maps transaction data to a set of OIDC claims with destinations.
     /// </summary>
-    /// <param name="resolvedIdentity">Resolved identity from the completed transaction.</param>
+    /// <param name="resolvedIdentity">
+    /// Resolved identity from the completed transaction. Where the application has pseudonyms on, its subject is
+    /// the pseudonym the core calculated in place of the identifier of the user in the channel; any other subject
+    /// of the identity resolution comes as it is. The real identifier is in its claims if the identity resolution
+    /// put it there: the built-in one puts <c>channel_type</c> and <c>channel_user_id</c>. A <c>sub</c> the
+    /// mapper returns in place of the pseudonym is issued as it is.
+    /// </param>
     /// <param name="completion">Transaction completion data.</param>
     /// <param name="context">Context of the relying party the claims are built for.</param>
     /// <param name="cancellationToken">Token that cancels the mapping.</param>

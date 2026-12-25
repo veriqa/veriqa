@@ -4,12 +4,15 @@
 using OpenIddict.Abstractions;
 using OpenIddict.Server;
 using OpenIddict.Server.AspNetCore;
+using OpenIddict.Validation;
+using OpenIddict.Validation.AspNetCore;
 
 using Veriqa.Core.AuthServer.Compatibility;
 using Veriqa.Core.AuthServer.Configuration;
 using Veriqa.Core.AuthServer.Configuration.Resolution;
 using Veriqa.Core.AuthServer.Constants;
 using Veriqa.Core.AuthServer.Data;
+using Veriqa.Core.AuthServer.DeviceAuthorization;
 using Veriqa.Core.AuthServer.Infrastructure;
 using Veriqa.Core.Contracts;
 using Veriqa.Core.Configuration;
@@ -49,8 +52,8 @@ internal static class VeriqaOpenIddictServerExtensions
     ];
 
     /// <summary>
-    /// Registers OpenIddict with Authorization Code Flow, Refresh Token Flow, PKCE,
-    /// scopes, token endpoints, and certificate settings.
+    /// Registers OpenIddict with Authorization Code Flow, Refresh Token Flow, Device Authorization Grant,
+    /// PKCE, scopes, token endpoints, and certificate settings.
     /// </summary>
     /// <param name="services">Service collection.</param>
     /// <param name="configuration">Application configuration.</param>
@@ -91,7 +94,9 @@ internal static class VeriqaOpenIddictServerExtensions
             core.RegisterCore(AuthServerConfigKeys.AuthorizationCodeLifetimeSeconds, () => serverOptions.AuthorizationCodeLifetimeSeconds);
             core.RegisterCore(AuthServerConfigKeys.EnableRefreshTokenRotation, () => serverOptions.EnableRefreshTokenRotation);
             core.RegisterCore(AuthServerConfigKeys.EnableRevocation, () => serverOptions.EnableRevocation);
+            core.RegisterCore(AuthServerConfigKeys.EnablePushedAuthorization, () => serverOptions.EnablePushedAuthorization);
             core.RegisterCore(AuthServerConfigKeys.Issuer, () => serverOptions.Issuer);
+            core.RegisterCore(AuthServerConfigKeys.TrustedBackchannelNetworks, () => serverOptions.TrustedBackchannelNetworks);
             core.RegisterCore(ScopesClaimsConfigKeys.ScopeCatalog, () => scopeCatalog);
         });
 
@@ -100,11 +105,26 @@ internal static class VeriqaOpenIddictServerExtensions
         var authorizationCodeLifetimeSeconds = startupCore.Read(AuthServerConfigKeys.AuthorizationCodeLifetimeSeconds);
         var enableRefreshTokenRotation = startupCore.Read(AuthServerConfigKeys.EnableRefreshTokenRotation);
         var enableRevocation = startupCore.Read(AuthServerConfigKeys.EnableRevocation);
+        var enablePushedAuthorization = startupCore.Read(AuthServerConfigKeys.EnablePushedAuthorization);
         var issuer = startupCore.Read(AuthServerConfigKeys.Issuer);
+        var trustedBackchannelNetworks = startupCore.Read(AuthServerConfigKeys.TrustedBackchannelNetworks);
+
+        // Parsed once and shared by the transport rule of the OIDC endpoints and that of the server APIs.
+        var trustedNetworks = TrustedNetworkSet.Parse(trustedBackchannelNetworks);
 
         // A catalog outside the domain of its key reads as no value; the startup validation stops such a
         // host with the address of every broken rule, and until then the product's own set is registered.
         var scopesToRegister = ScopesToRegister(startupCore.Read(ScopesClaimsConfigKeys.ScopeCatalog) ?? []);
+
+        // The entries of the clients section as the two rules on a removed or broken client below, the
+        // seeding of the store and the deletion of a removed client's record read them (SPEC-002 §8.3).
+        // Handed the configuration instance the entries are bound from — the one the integrator supplied —
+        // rather than whatever the container resolves for IConfiguration. Singleton: it holds the accessor
+        // of the clients snapshot.
+        services.AddSingleton(provider => new ConfiguredClientEntries(
+            configuration,
+            provider.GetRequiredService<OidcClientsOptionsAccessor>(),
+            provider.GetRequiredService<ConfigSnapshotEffect>()));
 
         services.AddOpenIddict()
             .AddCore(options =>
@@ -132,6 +152,34 @@ internal static class VeriqaOpenIddictServerExtensions
                 // client whose entry states AllowConfirmationTokenGrant holds the permission
                 // (ClientSeeder.BuildDescriptor), and the entry ships disabled.
                 options.AllowCustomFlow(ConfirmationTokenGrant.GrantType);
+
+                // Device Authorization Grant (RFC 8628) — the sign-in of a device that has no browser of
+                // its own. Enabled server-wide for the same reason as the grants above: only a client whose
+                // entry states AllowDeviceAuthorization holds the permissions (ClientSeeder.BuildDescriptor),
+                // and the flag is off by default.
+                options.AllowDeviceAuthorizationFlow();
+
+                // The sign-in transaction of the device is created by the device authorization request, and
+                // its outcome is carried over to the device code by the poll of the token endpoint: right
+                // before the built-in handler that reads the status of the code and answers the device.
+                options.AddEventHandler<OpenIddictServerEvents.HandleDeviceAuthorizationRequestContext>(builder =>
+                    builder.UseScopedHandler<DeviceAuthorizationRequestHandler>());
+
+                options.AddEventHandler<OpenIddictServerEvents.ValidateTokenContext>(builder =>
+                    builder.AddFilter<OpenIddictServerHandlerFilters.RequireDegradedModeDisabled>()
+                           .AddFilter<OpenIddictServerHandlerFilters.RequireTokenStorageEnabled>()
+                           .AddFilter<OpenIddictServerHandlerFilters.RequireTokenIdResolved>()
+                           .UseScopedHandler<DeviceCodeOutcomeHandler>()
+                           .SetOrder(OpenIddictServerHandlers.Protection
+                               .ValidateTokenEntry.Descriptor.Order - 1));
+
+                // A client removed from the Clients section is refused at once, while its record is still in
+                // the store (SPEC-002 §8.3). The order places the rule right after the built-in check that
+                // the client exists, before its secret and the tokens of the request are looked at.
+                options.AddEventHandler<OpenIddictServerEvents.ProcessAuthenticationContext>(builder =>
+                    builder.AddFilter<OpenIddictServerHandlerFilters.RequireDegradedModeDisabled>()
+                           .UseScopedHandler<RemovedClientRequestHandler>()
+                           .SetOrder(OpenIddictServerHandlers.ValidateClientId.Descriptor.Order + 1));
 
                 // PKCE is mandatory for public clients (SPEC-002 §10.2). The requirement lives in the
                 // server pipeline and reads the CLIENT TYPE of the application record, so it holds for
@@ -170,7 +218,9 @@ internal static class VeriqaOpenIddictServerExtensions
                 options.SetAuthorizationEndpointUris(RelativeToBaseAddress(OidcEndpoints.Authorize))
                        .SetTokenEndpointUris(RelativeToBaseAddress(OidcEndpoints.Token))
                        .SetUserInfoEndpointUris(RelativeToBaseAddress(OidcEndpoints.UserInfo))
-                       .SetIntrospectionEndpointUris(RelativeToBaseAddress(OidcEndpoints.Introspect));
+                       .SetIntrospectionEndpointUris(RelativeToBaseAddress(OidcEndpoints.Introspect))
+                       .SetDeviceAuthorizationEndpointUris(RelativeToBaseAddress(OidcEndpoints.DeviceAuthorization))
+                       .SetEndUserVerificationEndpointUris(RelativeToBaseAddress(OidcEndpoints.DeviceVerification));
 
                 // Reference tokens, unconditionally: the access and refresh tokens a relying party
                 // receives are opaque identifiers, and their payload stays in the OpenIddict token store.
@@ -184,6 +234,16 @@ internal static class VeriqaOpenIddictServerExtensions
                 if (enableRevocation)
                 {
                     options.SetRevocationEndpointUris(RelativeToBaseAddress(OidcEndpoints.Revoke));
+                }
+
+                // Pushed authorization request endpoint (RFC 9126), off by default: the OpenID Connect
+                // handler of ASP.NET Core pushes the request by itself once discovery announces the
+                // endpoint, so announcing it is the integrator's decision. Enabled, it is answered by
+                // OpenIddict itself (no passthrough), pushing stays optional, and ClientSeeder grants the
+                // permission of the endpoint to every configured client.
+                if (enablePushedAuthorization)
+                {
+                    options.SetPushedAuthorizationEndpointUris(RelativeToBaseAddress(OidcEndpoints.PushedAuthorization));
                 }
 
                 // Token lifetimes — via the resolver (CFG-220, tenant ceiling → application stricter)
@@ -256,18 +316,63 @@ internal static class VeriqaOpenIddictServerExtensions
                            .SetOrder(OpenIddictServerAspNetCoreHandlers.Authentication
                                .ProcessFormPostResponse.Descriptor.Order));
 
+                // HTTP from the trusted back-channel networks (SPEC-002 §12.1): OpenIddict can only switch its
+                // transport requirement off for every endpoint at once, so its handler is replaced, at the same
+                // order and with the same filters, by one that relaxes it for the server-to-server endpoints
+                // only; discovery then states the browser endpoint from the Issuer. Registered only with the
+                // list set: without it the pipeline stays exactly the one OpenIddict ships.
+                if (trustedBackchannelNetworks.Count > 0)
+                {
+                    options.RemoveEventHandler(
+                        OpenIddictServerAspNetCoreHandlers.ValidateTransportSecurityRequirement.Descriptor);
+
+                    options.AddEventHandler<OpenIddictServerEvents.ProcessRequestContext>(builder =>
+                        builder.AddFilter<OpenIddictServerAspNetCoreHandlerFilters.RequireHttpRequest>()
+                               .AddFilter<OpenIddictServerAspNetCoreHandlerFilters.RequireTransportSecurityRequirementEnabled>()
+                               .UseSingletonHandler(new TrustedNetworkTransportSecurityHandler(trustedNetworks))
+                               .SetOrder(OpenIddictServerAspNetCoreHandlers
+                                   .ValidateTransportSecurityRequirement.Descriptor.Order));
+
+                    options.AddEventHandler<OpenIddictServerEvents.HandleConfigurationRequestContext>(builder =>
+                        builder.UseSingletonHandler<IssuerAuthorizationEndpointHandler>()
+                               .SetOrder(OpenIddictServerHandlers.Discovery.AttachIssuer.Descriptor.Order + 1));
+                }
+
                 // ASP.NET Core integration with passthrough for manual handling
                 options.UseAspNetCore()
                        .EnableAuthorizationEndpointPassthrough()
                        .EnableTokenEndpointPassthrough()
-                       .EnableUserInfoEndpointPassthrough();
-                // The revocation and introspection endpoints are handled by OpenIddict automatically (no passthrough)
+                       .EnableUserInfoEndpointPassthrough()
+                       .EnableEndUserVerificationEndpointPassthrough();
+                // The revocation, introspection, pushed authorization and device authorization endpoints are
+                // handled by OpenIddict itself (no passthrough)
             })
             .AddValidation(options =>
             {
                 // Local token validation
                 options.UseLocalServer();
                 options.UseAspNetCore();
+
+                // Transport of the server APIs of the core (SPEC-002 §12.1): HTTPS, or HTTP from a trusted
+                // back-channel network, checked right before the access token is read — so a request over
+                // HTTP is refused on its transport with or without a token, and — in the pipeline of
+                // UseVeriqaAuthServer, which authenticates before the rate limiter — before the rate limiter.
+                // Registered UNCONDITIONALLY: without the list the same handler keeps the APIs HTTPS-only.
+                // It touches only the endpoints marked as server APIs of the core.
+                options.AddEventHandler<OpenIddictValidationEvents.ProcessAuthenticationContext>(builder =>
+                    builder.AddFilter<OpenIddictValidationAspNetCoreHandlerFilters.RequireHttpRequest>()
+                           .UseSingletonHandler(provider => new ServerApiTransportSecurityHandler(
+                               trustedNetworks,
+                               provider.GetRequiredService<IOptionsMonitor<OpenIddictServerAspNetCoreOptions>>()))
+                           .SetOrder(OpenIddictValidationAspNetCoreHandlers
+                               .ExtractAccessTokenFromAuthorizationHeader.Descriptor.Order - 1));
+
+                // The same rule on a removed client for the tokens it calls the server APIs with
+                // (SPEC-002 §8.3), so that a confirmation is refused at once as a sign-in is. Right after
+                // the token is validated, when the client it represents is known.
+                options.AddEventHandler<OpenIddictValidationEvents.ProcessAuthenticationContext>(builder =>
+                    builder.UseScopedHandler<RemovedClientAccessTokenHandler>()
+                           .SetOrder(OpenIddictValidationHandlers.ValidateAccessToken.Descriptor.Order + 1));
             });
 
         return services;

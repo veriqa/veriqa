@@ -40,8 +40,8 @@ internal sealed class WebProviderDescriptor
     public required FrozenDictionary<string, MethodInfo> Setters { get; init; }
 
     /// <summary>
-    /// <c>SetSigningKey(ECDsaSecurityKey)</c> of a provider that authenticates the client by a key of the
-    /// integrator; <c>null</c> — the provider takes no such key.
+    /// <c>SetSigningKey(ECDsaSecurityKey)</c> of a provider that authenticates the client only by a key of
+    /// the integrator; <c>null</c> — the channel takes no such key.
     /// </summary>
     public MethodInfo? SigningKeySetter { get; init; }
 }

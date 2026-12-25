@@ -204,6 +204,30 @@ public static class RateLimitConfigKeys
         nameof(RateLimitOptions.HopSignalWindowSeconds),
         Shipped.HopSignalWindowSeconds);
 
+    /// <summary>Device authorization endpoint limit ceiling.</summary>
+    public static ConfigKey<int> DeviceAuthorizationPermitLimit { get; } = PermitCeiling(
+        "RateLimit.DeviceAuthorizationPermitLimit",
+        nameof(RateLimitOptions.DeviceAuthorizationPermitLimit),
+        Shipped.DeviceAuthorizationPermitLimit);
+
+    /// <summary>Device authorization endpoint window ceiling (seconds).</summary>
+    public static ConfigKey<int> DeviceAuthorizationWindowSeconds { get; } = WindowCeiling(
+        "RateLimit.DeviceAuthorizationWindowSeconds",
+        nameof(RateLimitOptions.DeviceAuthorizationWindowSeconds),
+        Shipped.DeviceAuthorizationWindowSeconds);
+
+    /// <summary>Device verification address limit ceiling.</summary>
+    public static ConfigKey<int> DeviceVerificationPermitLimit { get; } = PermitCeiling(
+        "RateLimit.DeviceVerificationPermitLimit",
+        nameof(RateLimitOptions.DeviceVerificationPermitLimit),
+        Shipped.DeviceVerificationPermitLimit);
+
+    /// <summary>Device verification address window ceiling (seconds).</summary>
+    public static ConfigKey<int> DeviceVerificationWindowSeconds { get; } = WindowCeiling(
+        "RateLimit.DeviceVerificationWindowSeconds",
+        nameof(RateLimitOptions.DeviceVerificationWindowSeconds),
+        Shipped.DeviceVerificationWindowSeconds);
+
     /// <summary>Per-user authentication limit ceiling.</summary>
     public static ConfigKey<int> UserAuthPermitLimit { get; } = PermitCeiling(
         "RateLimit.UserAuthPermitLimit",

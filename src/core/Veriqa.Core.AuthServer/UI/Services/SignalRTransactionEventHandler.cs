@@ -119,11 +119,16 @@ internal sealed class SignalRTransactionEventHandler : ITransactionEventHandler
 
         var sessionId = SessionIdMapper.ToSessionId(transactionEvent.TransactionId);
 
+        // The mark of a sign-in that went on in the tab of its letter (SPEC-016 EM-218) comes off the
+        // attribution the publisher captured from the stored transaction, and travels with every status.
+        var continuedInLinkTab = transactionEvent.Context is { ContinuedInLinkTab: true };
+
         return transactionEvent switch
         {
             TransactionConfirmedEvent => new TransactionStatusMessage
             {
                 SessionId = sessionId,
+                ContinuedInLinkTab = continuedInLinkTab,
                 Status = TransactionStatusNames.Confirmed
             },
 
@@ -133,6 +138,7 @@ internal sealed class SignalRTransactionEventHandler : ITransactionEventHandler
             TransactionChannelIdentityAttachedEvent attached => new TransactionStatusMessage
             {
                 SessionId = sessionId,
+                ContinuedInLinkTab = continuedInLinkTab,
                 Status = TransactionStatusNames.AwaitingWebConfirmation,
                 RedirectUrl = TransactionStatusMessageFactory.BuildCallbackUrl(sessionId),
                 AnswerBrowserBound = attached.AnswerBrowserBound
@@ -142,11 +148,12 @@ internal sealed class SignalRTransactionEventHandler : ITransactionEventHandler
             // stays where it is. Step and surface come off the event, which read them off the stored
             // transaction.
             TransactionClaimCompletionStepEvent step => TransactionStatusMessageFactory.ForClaimCompletionStep(
-                sessionId, step.Step, step.Surface),
+                sessionId, step.Step, step.Surface, step.AnswerBrowserBound, continuedInLinkTab),
 
             TransactionCompletedEvent => new TransactionStatusMessage
             {
                 SessionId = sessionId,
+                ContinuedInLinkTab = continuedInLinkTab,
                 Status = TransactionStatusNames.Completed,
                 RedirectUrl = TransactionStatusMessageFactory.BuildCallbackUrl(sessionId)
             },
@@ -154,12 +161,14 @@ internal sealed class SignalRTransactionEventHandler : ITransactionEventHandler
             TransactionExpiredEvent => new TransactionStatusMessage
             {
                 SessionId = sessionId,
+                ContinuedInLinkTab = continuedInLinkTab,
                 Status = TransactionStatusNames.Expired
             },
 
             TransactionFailedEvent failed => new TransactionStatusMessage
             {
                 SessionId = sessionId,
+                ContinuedInLinkTab = continuedInLinkTab,
                 Status = TransactionStatusNames.Failed,
                 ErrorCode = failed.ReasonCode
             },

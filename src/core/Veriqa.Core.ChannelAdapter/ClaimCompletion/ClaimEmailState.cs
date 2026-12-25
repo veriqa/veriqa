@@ -25,6 +25,10 @@ namespace Veriqa.Core.ChannelAdapter.ClaimCompletion;
 /// out without retyping it; null — no mail was sent. It is shown only on the page of a holder of the right
 /// to the form, never logged.
 /// </param>
+/// <param name="ResendWait">
+/// What is left of the interval between two mails of the transaction: until it passes, another mail is
+/// refused as too soon; zero — the next mail may go out now.
+/// </param>
 internal sealed record ClaimEmailState(
     EmailCompletionMethod? SelectedMethod,
     string? CodeAddressMasked,
@@ -32,4 +36,5 @@ internal sealed record ClaimEmailState(
     string? LinkAddressMasked,
     bool LinkLive,
     bool MailBudgetLeft,
-    string? LastAddress);
+    string? LastAddress,
+    TimeSpan ResendWait);

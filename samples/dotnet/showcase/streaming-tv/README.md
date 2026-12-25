@@ -218,7 +218,7 @@ log; unhandled, that return would end in an HTTP 500.
 
 ## Prerequisites
 
-- .NET SDK 10.0+
+- .NET SDK 11.0.1xx and the ASP.NET Core 10 runtime
 - A trusted development certificate — the application calls **itself** over HTTPS (the OIDC handler
   reads discovery, the backend calls `/connect/token`):
 

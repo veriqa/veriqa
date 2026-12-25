@@ -69,6 +69,19 @@ public static class OidcEndpoints
     public const string ClaimCompletionFormPage = "/auth/claims";
 
     /// <summary>
+    /// Device authorization path (RFC 8628 §3.1): a device without a browser of its own requests a pair of
+    /// codes here. Answered by OpenIddict itself; the sign-in transaction is created in its pipeline.
+    /// </summary>
+    public const string DeviceAuthorization = "/connect/device";
+
+    /// <summary>
+    /// Verification address of the device authorization (RFC 8628 §3.3): the page a person opens on a phone
+    /// by the QR code of the device or types in by hand. The <c>/auth/…</c> base is the one of the
+    /// user-facing pages that are not part of the OIDC protocol.
+    /// </summary>
+    public const string DeviceVerification = "/auth/device";
+
+    /// <summary>
     /// Token exchange path (Token Endpoint).
     /// </summary>
     public const string Token = "/connect/token";
@@ -88,6 +101,14 @@ public static class OidcEndpoints
     /// OpenIddict itself and carries token metadata only; claims are read from the userinfo endpoint.
     /// </summary>
     public const string Introspect = "/connect/introspect";
+
+    /// <summary>
+    /// Pushed authorization request path (RFC 9126): the server of a client posts the parameters of an
+    /// authorization request here and receives the <c>request_uri</c> the browser then carries to
+    /// <see cref="Authorize"/>. Answered by OpenIddict itself; registered only when the endpoint is enabled
+    /// (<c>OidcServerOptions.EnablePushedAuthorization</c>).
+    /// </summary>
+    public const string PushedAuthorization = "/connect/par";
 
     /// <summary>
     /// Base path for the transaction status polling endpoint (SPEC-007 §5.4).

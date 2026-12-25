@@ -78,7 +78,8 @@ public static class ClientCompatibilityProfiles
     /// <returns>Quirk keys of the profile; an empty set for an unknown name.</returns>
     /// <remarks>
     /// An unknown name yields nothing rather than throwing: expansion runs in the post-configure step,
-    /// which precedes validation, and it is the validator that reports the name and fails the start.
+    /// which precedes validation, and it is a rule of the client entry that reports the name and refuses
+    /// the entry.
     /// Throwing here would replace that message with a less precise one.
     /// </remarks>
     public static IReadOnlySet<string> Expand(string name)

@@ -13,7 +13,7 @@
 # from the build context instead: copy it whole, then keep only the restore inputs. The build
 # stage below copies just that pruned tree, so its restore layer is reused as long as no project
 # or props/targets file changes: editing sources does not invalidate it.
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS restore-inputs
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS restore-inputs
 
 WORKDIR /src
 
@@ -28,7 +28,7 @@ RUN find . -type f \
     && find . -type d -empty -delete
 
 # ── Stage 2: Build ─────────────────────────────────────────────────────────────
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 
 WORKDIR /src
 

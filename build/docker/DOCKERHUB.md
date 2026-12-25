@@ -44,9 +44,9 @@ and needs no Veriqa package, so nothing from Veriqa enters your build or SBOM.
 Each repository below is a local sign-in demo: Veriqa with one channel and a minimal client app that
 shows the claims after sign-in.
 
-- [Telegram](https://github.com/veriqa/telegram-passwordless-login)
-- [WhatsApp](https://github.com/veriqa/whatsapp-passwordless-login)
-- [Email](https://github.com/veriqa/email-passwordless-login)
+- [Telegram](https://github.com/veriqa/telegram-login-python-php-nodejs)
+- [WhatsApp](https://github.com/veriqa/whatsapp-login-nodejs-python-php)
+- [Email](https://github.com/veriqa/magic-link-email-login-python-php-nodejs)
 
 You can also [try the live examples](https://veriqa.app/demo?lang=en) without installing anything.
 

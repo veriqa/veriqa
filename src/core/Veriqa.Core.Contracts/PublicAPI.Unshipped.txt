@@ -231,6 +231,7 @@ static Veriqa.Core.Contracts.Audit.AuditRecord.operator ==(Veriqa.Core.Contracts
 static Veriqa.Core.Contracts.Audit.AuditResult.operator !=(Veriqa.Core.Contracts.Audit.AuditResult? left, Veriqa.Core.Contracts.Audit.AuditResult? right) -> bool
 static Veriqa.Core.Contracts.Audit.AuditResult.operator ==(Veriqa.Core.Contracts.Audit.AuditResult? left, Veriqa.Core.Contracts.Audit.AuditResult? right) -> bool
 static Veriqa.Core.Contracts.LogMasking.Fingerprint(string? value) -> string!
+static Veriqa.Core.Contracts.LogMasking.UseFingerprintKey(System.ReadOnlySpan<byte> key) -> void
 static Veriqa.Core.TransactionEngine.Common.Result.Failure(Veriqa.Core.TransactionEngine.Common.TransactionError! error) -> Veriqa.Core.TransactionEngine.Common.Result!
 static Veriqa.Core.TransactionEngine.Common.Result.Failure(string! code, string! message, Veriqa.Core.TransactionEngine.Common.TransactionErrorCategory category = Veriqa.Core.TransactionEngine.Common.TransactionErrorCategory.BusinessRule) -> Veriqa.Core.TransactionEngine.Common.Result!
 static Veriqa.Core.TransactionEngine.Common.Result.Success() -> Veriqa.Core.TransactionEngine.Common.Result!
@@ -302,6 +303,8 @@ Veriqa.Core.ChannelAdapter.Domain.ChannelAuthStartResult.TransactionId.init -> v
 Veriqa.Core.ChannelAdapter.Domain.ChannelCapabilities
 Veriqa.Core.ChannelAdapter.Domain.ChannelCapabilities.<Clone>$() -> Veriqa.Core.ChannelAdapter.Domain.ChannelCapabilities!
 Veriqa.Core.ChannelAdapter.Domain.ChannelCapabilities.ChannelCapabilities() -> void
+Veriqa.Core.ChannelAdapter.Domain.ChannelCapabilities.CoreLevelCompletionBehaviorAction.get -> Veriqa.Core.ChannelAdapter.Domain.CompletionBehaviorAction?
+Veriqa.Core.ChannelAdapter.Domain.ChannelCapabilities.CoreLevelCompletionBehaviorAction.init -> void
 Veriqa.Core.ChannelAdapter.Domain.ChannelCapabilities.DefaultCompletionBehaviorAction.get -> Veriqa.Core.ChannelAdapter.Domain.CompletionBehaviorAction
 Veriqa.Core.ChannelAdapter.Domain.ChannelCapabilities.DefaultCompletionBehaviorAction.init -> void
 Veriqa.Core.ChannelAdapter.Domain.ChannelCapabilities.DeliversOutcomeNotice.get -> bool
@@ -369,6 +372,8 @@ Veriqa.Core.ChannelAdapter.Domain.ChannelMessage.ChannelUserId.init -> void
 Veriqa.Core.ChannelAdapter.Domain.ChannelMessage.Equals(Veriqa.Core.ChannelAdapter.Domain.ChannelMessage? other) -> bool
 Veriqa.Core.ChannelAdapter.Domain.ChannelMessage.Kind.get -> Veriqa.Core.ChannelAdapter.Domain.ChannelMessageKind
 Veriqa.Core.ChannelAdapter.Domain.ChannelMessage.Kind.init -> void
+Veriqa.Core.ChannelAdapter.Domain.ChannelMessage.Subject.get -> string?
+Veriqa.Core.ChannelAdapter.Domain.ChannelMessage.Subject.init -> void
 Veriqa.Core.ChannelAdapter.Domain.ChannelMessage.Text.get -> string!
 Veriqa.Core.ChannelAdapter.Domain.ChannelMessage.Text.init -> void
 Veriqa.Core.ChannelAdapter.Domain.ChannelMessageKind
@@ -613,7 +618,7 @@ Veriqa.Core.TransactionEngine.Domain.ChannelIdentitySnapshot.ChannelType.get -> 
 Veriqa.Core.TransactionEngine.Domain.ChannelIdentitySnapshot.ChannelType.init -> void
 Veriqa.Core.TransactionEngine.Domain.ChannelIdentitySnapshot.ChannelUserId.get -> string!
 Veriqa.Core.TransactionEngine.Domain.ChannelIdentitySnapshot.ChannelUserId.init -> void
-Veriqa.Core.TransactionEngine.Domain.ChannelIdentitySnapshot.DisplayName.get -> string!
+Veriqa.Core.TransactionEngine.Domain.ChannelIdentitySnapshot.DisplayName.get -> string?
 Veriqa.Core.TransactionEngine.Domain.ChannelIdentitySnapshot.DisplayName.init -> void
 Veriqa.Core.TransactionEngine.Domain.ChannelIdentitySnapshot.Email.get -> string?
 Veriqa.Core.TransactionEngine.Domain.ChannelIdentitySnapshot.Email.init -> void

@@ -265,7 +265,7 @@ The adapter decides it itself; nothing else leaves the adapter.
 | Anything else: group chats, the own messages of the number, a text without the code, a vote on an unknown or expired poll, a vote taken back, a repeated or changed vote, a vote of anyone but the recipient | none |
 
 The user of an event is the sender of the message: `channel_user_id` and `phone_number` are its number in
-E.164, the display name is its WhatsApp profile name (or the number), `is_bot` is `false`, and
+E.164, the display name is its WhatsApp profile name (`null` when it has none), `is_bot` is `false`, and
 `raw_metadata` carries `whatsapp_message_id` and `message_type` (`text` or `poll_vote`) — no personal data
 beyond the number in the identity. This differs from the built-in WhatsApp channel of Veriqa, which knows the
 user by the business-scoped user ID (BSUID): the sample keys the user by the number, so a message without a

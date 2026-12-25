@@ -13,7 +13,7 @@ namespace Veriqa.Sample.CustomChannel.Adapter;
 /// <param name="Code">Code the user sent to the bot, already without the command it was wrapped in.
 /// Read only when the channel declares a start by code.</param>
 /// <param name="UserId">User identifier on the platform.</param>
-/// <param name="DisplayName">User display name on the platform.</param>
+/// <param name="DisplayName">User display name on the platform; null when the platform gives none.</param>
 public sealed record AcmeChatWebhookPayload(
     [property: JsonPropertyName("transaction_id")] string? TransactionId,
     [property: JsonPropertyName("code")] string? Code,

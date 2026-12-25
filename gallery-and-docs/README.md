@@ -88,7 +88,7 @@ The last frame of the animation shows test values from a real ID token.
 ### Claims your app can get
 
 <p align="center">
-  <img src="./media/readme/en-whatsapp-claims.webp" width="720" alt="Claims your app can get from signing in with WhatsApp: sub, amr, channel_type, channel_user_id, name, given_name, preferred_username, phone_number, phone_number_verified true, and email with email_verified after an email confirmation." /><br />
+  <img src="./media/readme/en-whatsapp-claims.webp" width="720" alt="Claims your app can get from signing in with WhatsApp: sub, amr, channel_type, channel_user_id, name, preferred_username, phone_number, phone_number_verified true, and email with email_verified after an email confirmation." /><br />
 </p>
 
 ## Messenger

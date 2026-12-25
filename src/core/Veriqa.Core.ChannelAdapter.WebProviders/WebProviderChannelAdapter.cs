@@ -60,12 +60,15 @@ internal sealed class WebProviderChannelAdapter : IChannelAdapter, IChannelDispl
         RendersEmoji = true,
         ProvidesRecipientLocale = true,
         PhoneNumber = PhoneNumberCapability.None,
+
+        // The channel performs no action after a sign-in today: it declares None alone, so the core
+        // replaces a welcome, a menu or a redirect asked for this channel and sends none of them here.
+        // The page still knows how to show such a message, to pass the press of a menu item and to keep
+        // its tab open for it. That code is kept as written; whether the channel gets these actions back
+        // is decided later.
         SupportedCompletionBehaviorActions = new[]
         {
-            CompletionBehaviorAction.None,
-            CompletionBehaviorAction.WelcomeMessage,
-            CompletionBehaviorAction.Menu,
-            CompletionBehaviorAction.Redirect
+            CompletionBehaviorAction.None
         }.ToFrozenSet(),
         DefaultCompletionBehaviorAction = CompletionBehaviorAction.None
     };

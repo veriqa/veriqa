@@ -114,8 +114,7 @@ internal sealed class WebConfirmationNoticeSender
                 TransactionSlotValues.Of(
                     TransactionSlotSource.From(transaction).WithoutCallerValues(),
                     template.Contract,
-                    outcomeMoment: null,
-                    MessageSurfaces.InChannel),
+                    outcomeMoment: null),
                 recipientLocale,
                 transaction.GetUiTimeZone(),
                 _promptLocalizer,

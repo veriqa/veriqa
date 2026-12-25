@@ -130,6 +130,18 @@ public sealed record TransactionEventContext
     public ConfirmationSnapshot? ConfirmationParameters { get; init; }
 
     /// <summary>
+    /// Whether the sign-in went on in the tab the link of its letter was opened in
+    /// (<see cref="ChannelSubjectBinding.ContinuedInLinkTab"/>, SPEC-016 EM-218): a page following the
+    /// transaction then stays where it is instead of leaving for the callback that tab is heading for.
+    /// </summary>
+    /// <remarks>
+    /// Stays inside the process on the grounds of <see cref="ApplicationName"/>: its consumer is the
+    /// broadcast of the status to the pages of the sign-in.
+    /// </remarks>
+    [JsonIgnore]
+    public bool ContinuedInLinkTab { get; init; }
+
+    /// <summary>
     /// Captures the attribution of a live transaction.
     /// </summary>
     /// <param name="transaction">Transaction the event is published for.</param>
@@ -157,7 +169,8 @@ public sealed record TransactionEventContext
             UiTimeZone = Stated(transaction.GetUiTimeZone()),
             ChannelType = identity?.ChannelType,
             MaskedChannelUserId = identity is null ? null : IdentifierMask.Mask(identity.ChannelUserId),
-            ConfirmationParameters = transaction.ConfirmationSnapshot
+            ConfirmationParameters = transaction.ConfirmationSnapshot,
+            ContinuedInLinkTab = transaction.SubjectBinding is { ContinuedInLinkTab: true }
         };
     }
 

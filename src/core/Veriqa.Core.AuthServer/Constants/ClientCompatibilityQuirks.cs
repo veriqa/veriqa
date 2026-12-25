@@ -19,11 +19,12 @@ public static class ClientCompatibilityQuirks
 {
     /// <summary>
     /// Drops the <c>scope</c> parameter from a token request made with
-    /// <c>grant_type=authorization_code</c>, where RFC 6749 §4.1.3 does not define it and the built-in
-    /// OpenIddict validation rejects the request as <c>invalid_request</c>. For the code grant the
-    /// submitted scope is not used at all — the granted set comes from the authorization code — so
-    /// dropping the parameter is equivalent to the client never having sent it. The <c>refresh_token</c>
-    /// path is untouched: there <c>scope</c> is allowed by RFC 6749 §6 and narrows the granted rights.
+    /// <c>grant_type=authorization_code</c> or with the device code grant, where RFC 6749 §4.1.3 and
+    /// RFC 8628 §3.4 do not define it and the built-in OpenIddict validation rejects the request as
+    /// <c>invalid_request</c>. For both grants the submitted scope is not used at all — the granted set
+    /// comes from the code — so dropping the parameter is equivalent to the client never having sent it.
+    /// The <c>refresh_token</c> path is untouched: there <c>scope</c> is allowed by RFC 6749 §6 and
+    /// narrows the granted rights.
     /// <para>
     /// Removal condition: the upstream fix oidc-wp/openid-connect-generic#497 is released and rolled out
     /// by the integrators running that plugin.

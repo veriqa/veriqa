@@ -9,11 +9,11 @@
 
 package com.example.veriqa;
 
-import java.security.Principal;
-
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.context.annotation.Bean;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -38,10 +38,12 @@ public class Application {
 
     // region:snippet-routing
     // The login scenario: after signing in via a trusted channel, "Hello, {name}!" is shown.
-    // The name comes from the Principal assembled from the external Veriqa issuer's claims.
+    // The name comes from the claims issued by the external Veriqa issuer; it is absent when the
+    // channel gave none.
     @GetMapping("/")
-    public String home(Principal user) {
-        return user != null ? "Hello, " + user.getName() + "!" : "Hello!";
+    public String home(@AuthenticationPrincipal OidcUser user) {
+        String name = user != null ? user.getFullName() : null;
+        return name != null ? "Hello, " + name + "!" : "Hello!";
     }
 
     public static void main(String[] args) {

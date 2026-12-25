@@ -7,7 +7,8 @@
 // the hub says the status has changed; and, on a page that carries a countdown, it counts
 // down the time the sign-in has left, with the function the sign-in window counts with
 // (inlined above this script). On a page with the email block it also drives the block: the
-// button that checks the confirmation, the button of the address step and "Continue". A page
+// button that checks the confirmation, the button of the address step, "Send again" and
+// "Continue". A page
 // that does not watch the status (the page on the device that confirmed the sign-in) runs the
 // part of the email block only.
 //
@@ -283,6 +284,33 @@
         if (!target) return;
         event.preventDefault();
         target.click();
+    }
+
+    // "Send again" waits out the interval between two mails: disabled, it names what is left,
+    // and once nothing is left it is the plain link again, which brings the address step back
+    // with its button ready to send. The wait runs on this browser's clock from the remainder
+    // the server stated, as the countdown does.
+    var resendLink = block && block.resendWaitMs > 0 && block.resendWaitText
+        ? document.getElementById(block.resendLinkId)
+        : null;
+    if (resendLink) {
+        var resendText = resendLink.textContent;
+        var resendUntil = Date.now() + block.resendWaitMs;
+        var holdResend = function() {
+            var left = resendUntil - Date.now();
+            if (left <= 0) {
+                resendLink.disabled = false;
+                resendLink.textContent = resendText;
+                return;
+            }
+            var total = Math.ceil(left / 1000);
+            var sec = total % 60;
+            resendLink.disabled = true;
+            resendLink.textContent = block.resendWaitText.replace("{0}",
+                Math.floor(total / 60) + ":" + (sec < 10 ? "0" : "") + sec);
+            setTimeout(holdResend, Math.min(1000, left));
+        };
+        holdResend();
     }
 
     if (checkButton) {

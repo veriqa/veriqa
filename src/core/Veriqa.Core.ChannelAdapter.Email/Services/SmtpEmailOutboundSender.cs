@@ -36,7 +36,8 @@ namespace Veriqa.Core.ChannelAdapter.Email.Services;
 /// reopened (SPEC-003 §17.8). No per-tenant client cache: at N=1 the effective credentials are the core
 /// ones, so the snapshot matches for as long as the configuration does and one connection serves every send.
 /// The mail body itself belongs to the template layer (<see cref="IEmailMessageComposer"/>, and
-/// <see cref="ClaimCompletionMailComposer"/> for the mails of the claims completion): this class receives a
+/// <see cref="ClaimCompletionMailComposer"/> for the mails of the claims completion; the mail of the
+/// post-completion action arrives already built): this class receives a
 /// ready subject and body and only transports them — every kind of mail over the one connection below.
 /// </summary>
 internal sealed class SmtpEmailOutboundSender : IEmailOutboundSender, IAsyncDisposable
@@ -50,6 +51,11 @@ internal sealed class SmtpEmailOutboundSender : IEmailOutboundSender, IAsyncDisp
     /// Name of a mail of the claims completion in the log.
     /// </summary>
     private const string ClaimCompletionMailKind = "claims completion";
+
+    /// <summary>
+    /// Name of a mail of the post-completion action in the log.
+    /// </summary>
+    private const string PostLoginMailKind = "post-completion action";
 
     /// <summary>
     /// Canonical layer resolver (SPEC-003 §17.4, SPEC-012 CFG-234): resolves the Email tenant-credential
@@ -116,6 +122,9 @@ internal sealed class SmtpEmailOutboundSender : IEmailOutboundSender, IAsyncDisp
     public bool SupportsClaimCompletionEmail => true;
 
     /// <inheritdoc />
+    public bool SupportsPostLoginEmail => true;
+
+    /// <inheritdoc />
     public Task<EmailSendResult> SendLoginEmailAsync(
         EmailLoginMessage message,
         CancellationToken cancellationToken)
@@ -142,6 +151,24 @@ internal sealed class SmtpEmailOutboundSender : IEmailOutboundSender, IAsyncDisp
                 outbound,
                 attachQrImage: null),
             ClaimCompletionMailKind,
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<EmailSendResult> SendPostLoginEmailAsync(
+        EmailPostLoginMessage message,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        // The body is ready: the channel rendered it, so there is no composer to ask.
+        return SendAsync(
+            (outbound, _) => ValueTask.FromResult(BuildMimeMessage(
+                message.ToAddress,
+                message.Body,
+                outbound,
+                attachQrImage: null)),
+            PostLoginMailKind,
             cancellationToken);
     }
 

@@ -282,26 +282,12 @@ internal sealed class ClaimCompletionPageResponder
             form = await BuildFormAsync(httpContext, transaction, language);
         }
 
-        var phoneChannelName = form is null
-            && step is ClaimCompletionStep.Phone
-            && transaction.ChannelIdentitySnapshot is { } snapshot
-                ? ChannelNames.NameChannel(snapshot.ChannelType, _adapters, _localizer, language, _logger)
-                : null;
-
-        // The watcher script connects to the hub of the sign-in window, so the client library comes from
-        // where the settings of the transaction's own page put it.
         var pageSettings = await _pageSettings.ResolveAsync(
             TransactionResolutionContext.For(transaction), httpContext.RequestAborted);
 
-        var state = new ClaimCompletionPageState
+        var waiting = BuildWaitingState(httpContext, transaction, pageSettings, language);
+        var state = waiting with
         {
-            SessionId = SessionIdMapper.ToSessionId(transaction.Id),
-            Step = step,
-            Surface = surface,
-            Watched = true,
-            RemainingMs = PageCountdown.RemainingMs(transaction.ExpiresAt, _timeProvider.GetUtcNow()),
-            SignalRClientPath = SignalRClientLocation.Resolve(
-                pageSettings.Design.SignalRClientPath, httpContext.Request.PathBase.Value ?? string.Empty),
             Form = form,
             EmailBlock = form is null
                 ? null
@@ -313,13 +299,83 @@ internal sealed class ClaimCompletionPageResponder
                     emailAddressStep,
                     emailEnteredAddress,
                     httpContext.RequestAborted),
-            PhoneChannelName = phoneChannelName,
+            PhoneChannelName = form is null ? waiting.PhoneChannelName : null,
             CancelRightFields = form is null && transaction.IsCompletingClaims()
                 ? BuildInitiatingPageRightFields(httpContext, transaction)
                 : null
         };
 
         return await RenderAsync(httpContext, transaction, state, language);
+    }
+
+    /// <summary>
+    /// Answers the question page of a sign-in started by a device with the waiting state of the completion:
+    /// the number is being asked in the chat, the surface of the form is not chosen yet, or the form is open
+    /// already. No browser started such a sign-in (RFC 8628), so the page reloads through the question page
+    /// instead of the callback, and "Cancel sign-in" posts to the cancel of the pages held by the session
+    /// identifier. The form itself is never here: it is the page of the form token.
+    /// </summary>
+    /// <param name="httpContext">Current request.</param>
+    /// <param name="transaction">Transaction of the page, in the claims completion.</param>
+    /// <param name="reloadPath">Root-relative address of the question page of the transaction.</param>
+    /// <param name="requestLanguage">Language detected for the current request.</param>
+    /// <returns>HTML result with status 200 and <c>Cache-Control: no-store</c>.</returns>
+    public async Task<IResult> RespondOnQuestionPageAsync(
+        HttpContext httpContext,
+        Transaction transaction,
+        string reloadPath,
+        string requestLanguage)
+    {
+        var language = ResolveLanguage(transaction, requestLanguage);
+        var pageSettings = await _pageSettings.ResolveAsync(
+            TransactionResolutionContext.For(transaction), httpContext.RequestAborted);
+
+        var state = BuildWaitingState(httpContext, transaction, pageSettings, language) with
+        {
+            ReloadPath = reloadPath,
+            CancelPath = OidcEndpoints.TransactionCancel,
+            CancelRightFields = BuildInitiatingPageRightFields(httpContext, transaction)
+        };
+
+        PreventCaching(httpContext);
+
+        return await RenderAsync(httpContext, transaction, state, language);
+    }
+
+    /// <summary>
+    /// Builds the waiting state every watched page of the completion shares: the step, the surface, the
+    /// remainder of the transaction, the client library of the hub and the channel the phone number is asked
+    /// in.
+    /// </summary>
+    /// <param name="httpContext">Current request.</param>
+    /// <param name="transaction">Transaction of the page.</param>
+    /// <param name="pageSettings">Settings of the sign-in page of the transaction.</param>
+    /// <param name="language">Content language of the page.</param>
+    /// <returns>The state, with no form and no right to cancel.</returns>
+    private ClaimCompletionPageState BuildWaitingState(
+        HttpContext httpContext,
+        Transaction transaction,
+        AuthPageSettings pageSettings,
+        string language)
+    {
+        var step = transaction.GetCurrentClaimCompletionStep();
+
+        return new ClaimCompletionPageState
+        {
+            SessionId = SessionIdMapper.ToSessionId(transaction.Id),
+            Step = step,
+            Surface = transaction.ClaimCompletion?.Surface,
+            Watched = true,
+            RemainingMs = PageCountdown.RemainingMs(transaction.ExpiresAt, _timeProvider.GetUtcNow()),
+            // The watcher script connects to the hub of the sign-in window, so the client library comes from
+            // where the settings of the transaction's own page put it.
+            SignalRClientPath = SignalRClientLocation.Resolve(
+                pageSettings.Design.SignalRClientPath, httpContext.Request.PathBase.Value ?? string.Empty),
+            PhoneChannelName = step is ClaimCompletionStep.Phone
+                && transaction.ChannelIdentitySnapshot is { } snapshot
+                    ? ChannelNames.NameChannel(snapshot.ChannelType, _adapters, _localizer, language, _logger)
+                    : null
+        };
     }
 
     /// <summary>
@@ -529,7 +585,7 @@ internal sealed class ClaimCompletionPageResponder
                 transaction.Type,
                 transaction.ConfirmationSnapshot?.ActionType,
                 transaction.ChannelIdentitySnapshot?.ChannelType,
-                transaction.InitiatorContextSnapshot?.DeviceType),
+                CoreQuestionPage.ReturnDeviceType(transaction)),
             language,
             transaction.GetUiTimeZone(),
             outcomeMoment,

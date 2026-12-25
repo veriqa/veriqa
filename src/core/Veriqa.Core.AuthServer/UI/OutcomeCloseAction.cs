@@ -81,7 +81,8 @@ internal static class OutcomeCloseAction
     {
         ArgumentNullException.ThrowIfNull(transaction);
 
-        if (transaction.InitiatorContextSnapshot is not { DeviceType: { } startedOn } initiator
+        if (transaction.InitiatorContextSnapshot is not { } initiator
+            || CoreQuestionPage.ReturnDeviceType(transaction) is not { } startedOn
             || startedOn is InitiatorContextFields.DeviceTypes.Unknown
             || !string.Equals(startedOn, openedOn, StringComparison.Ordinal))
         {

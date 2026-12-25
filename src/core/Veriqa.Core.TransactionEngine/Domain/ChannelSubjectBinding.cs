@@ -1,8 +1,6 @@
 // Copyright (c) Dmitrii Erusov
 // SPDX-License-Identifier: MPL-2.0
 
-using System.Diagnostics.CodeAnalysis;
-
 namespace Veriqa.Core.TransactionEngine.Domain;
 
 /// <summary>
@@ -33,6 +31,17 @@ public sealed record ChannelSubjectBinding
     /// the answer mark issued when the channel identity was attached; false — from any browser.
     /// </summary>
     public bool AnswerBrowserBound { get; init; }
+
+    /// <summary>
+    /// true — the sign-in went on in the tab the link of its letter was opened in, in the browser the sign-in
+    /// was started in (SPEC-016 EM-218): that tab goes to the callback, and a page following the transaction
+    /// stays where it is. Written by the very write that attached the mailbox or confirmed the sign-in, never
+    /// by a write of its own, and never cleared by a later one.
+    /// </summary>
+    /// <remarks>
+    /// Additive field: a binding stored before it existed deserializes with false.
+    /// </remarks>
+    public bool ContinuedInLinkTab { get; init; }
 
     /// <summary>
     /// Snapshot the bound subject entered the transaction with — the profile the channel read on the start.
@@ -73,9 +82,9 @@ public sealed record ChannelSubjectBinding
     /// The snapshot a decision in the channel is taken with: the profile of the start completed by the press.
     /// </summary>
     /// <remarks>
-    /// A press carries what the channel delivers with it, which may be no profile at all — the adapter then
-    /// names the user by the identifier. The start read the profile, so a profile value the start holds wins
-    /// over the press, and the press fills only what the start left empty. An e-mail address and a phone
+    /// A press carries what the channel delivers with it, which may be no profile at all, not even a name.
+    /// The start read the profile, so a profile value the start holds wins over the press, and the press
+    /// fills only what the start left empty. An e-mail address and a phone
     /// number are taken together with their verification flag, from the same snapshot, so that a flag never
     /// states a value it was not given with. The fields that describe the event rather than the user —
     /// tenant, subject, bot flag, metadata, capture time, adapter version — always come from the press.
@@ -125,7 +134,6 @@ public sealed record ChannelSubjectBinding
     /// <param name="start">Value of the start snapshot.</param>
     /// <param name="pressed">Value of the press snapshot.</param>
     /// <returns>The value the merged snapshot takes.</returns>
-    [return: NotNullIfNotNull(nameof(pressed))]
     private static string? StartOrPressed(string? start, string? pressed)
         => string.IsNullOrEmpty(start) ? pressed : start;
 }

@@ -202,10 +202,11 @@ internal sealed class ClaimCompletionFormModelBuilder : IClaimCompletionFormMode
         }
 
         // The display name is shown in addition to the identifier only, and not at all when it repeats it
-        // (the Email adapter states the address as both).
+        // (the Email adapter states the address as the name where the source of name is the address, as Pull
+        // ships; WhatsApp states a username in place of a name).
         var identifier = ClaimCompletionAccountIdentifier.Resolve(snapshot);
         var displayName = string.IsNullOrWhiteSpace(snapshot.DisplayName)
-            || string.Equals(snapshot.DisplayName, identifier, StringComparison.OrdinalIgnoreCase)
+            || ClaimCompletionAccountIdentifier.IsRepeatedBy(snapshot.DisplayName, identifier)
                 ? null
                 : snapshot.DisplayName;
 

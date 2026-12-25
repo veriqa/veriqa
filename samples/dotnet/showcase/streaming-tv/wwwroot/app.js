@@ -148,8 +148,9 @@
   }
 
   /* The username line of the card. A messenger hands over a handle, shown as "@handle". Email hands
-     over the alias of the sender ("Anna <anna@example.com>") or, with no alias, the part of the
-     address before "@" — that one only repeats the address, and neither is a handle. */
+     over the part of the address before "@" by default — it only repeats the address and is not a
+     handle, so the line is left out; another source the deployment sets, such as the sender's name,
+     is shown as it came. */
   function usernameText(profile) {
     if (!profile.username) {
       return null;

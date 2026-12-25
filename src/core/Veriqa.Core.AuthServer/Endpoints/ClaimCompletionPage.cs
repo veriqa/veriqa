@@ -107,7 +107,7 @@ internal static class ClaimCompletionPage
         // that reloads the page. Every text is HTML-encoded; the only
         // markup inserted as it is comes from the form component, which encodes its own values.
         var pageTitle = texts.Localize(localizer, PageTitle, language);
-        var callbackUrl = TransactionStatusMessageFactory.BuildCallbackUrl(state.SessionId);
+        var reloadPath = state.ReloadPath ?? TransactionStatusMessageFactory.BuildCallbackUrl(state.SessionId);
 
         string instruction;
         string body;
@@ -146,11 +146,12 @@ internal static class ClaimCompletionPage
             var cancel = state.CancelRightFields is null
                 ? string.Empty
                 : ClaimCompletionForm.RenderCancelAction(
-                    OidcEndpoints.AuthorizeCallbackClaimsCancel, state.CancelRightFields, pathBase, language, localizer);
+                    state.CancelPath ?? OidcEndpoints.AuthorizeCallbackClaimsCancel,
+                    state.CancelRightFields, pathBase, language, localizer);
 
             // A watched page reloads itself, so the link is for the browser that runs no script: it goes
             // inside noscript there and stays in the open on a page that carries no watcher.
-            var checkAgain = $"""<a href="{WebUtility.HtmlEncode(pathBase + callbackUrl)}" class="veriqa-link">{WebUtility.HtmlEncode(checkAgainText)}</a>""";
+            var checkAgain = $"""<a href="{WebUtility.HtmlEncode(pathBase + reloadPath)}" class="veriqa-link">{WebUtility.HtmlEncode(checkAgainText)}</a>""";
 
             body = cancel + (state.Watched ? $"<noscript>{checkAgain}</noscript>" : checkAgain);
         }
@@ -160,10 +161,12 @@ internal static class ClaimCompletionPage
         // that does not watch the status still carries the script while its email block shows something the
         // script drives — the address input or a button to press on a confirmation made elsewhere — and the
         // library of the hub only for that button: while the block waits for such a confirmation — on any
-        // step while a sent link is live. It also carries the script while the form has simple fields, whose
-        // typed values the script keeps in the tab over reloads.
+        // step while a sent link is live — or "Send again" held for the interval between two mails. It also
+        // carries the script while the form has simple fields, whose typed values the script keeps in the tab
+        // over reloads.
         var needsHub = state.Watched || block is { ConfirmationButtonId: not null };
-        var watcher = needsHub || block is { HasAddressInput: true } || state.Form is { Fields.Count: > 0 }
+        var watcher = needsHub || block is { HasAddressInput: true } || block is { ResendHold: not null }
+            || state.Form is { Fields.Count: > 0 }
             ? ClaimCompletionPageScript.BuildWatcher(
                 WatcherConfigOf(state, block, pathBase),
                 needsHub ? state.SignalRClientPath : null,
@@ -230,6 +233,11 @@ internal static class ClaimCompletionPage
                 : null
         };
 
+        if (state.ReloadPath is { } reloadPath)
+        {
+            config = config with { CallbackUrl = reloadPath };
+        }
+
         return state.Form is not null && block is not null
             ? config with
             {
@@ -243,7 +251,10 @@ internal static class ClaimCompletionPage
                     AddressInputId: ClaimCompletionEmailBlock.AddressInputId,
                     AddressActionButtonId: ClaimCompletionEmailBlock.AddressActionButtonId,
                     ContinueButtonId: ClaimCompletionForm.ContinueButtonId,
-                    HubSilenceMs: ClaimCompletionPageScript.HubSilenceBeforeCheckButtonMs)
+                    HubSilenceMs: ClaimCompletionPageScript.HubSilenceBeforeCheckButtonMs,
+                    ResendLinkId: ClaimCompletionEmailBlock.ResendLinkId,
+                    ResendWaitMs: block.ResendHold?.WaitMs ?? 0,
+                    ResendWaitText: block.ResendHold?.WaitText)
             }
             : config;
     }

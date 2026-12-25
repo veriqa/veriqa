@@ -68,6 +68,13 @@ internal sealed record AuthPageScriptConfig
     public required AuthPageScriptEmailCode? EmailCode { get; init; }
 
     /// <summary>
+    /// The sending of the email form by the page itself, as it loads: the <c>login_hint</c> of the transaction
+    /// is a trusted address and Email is the only channel offered with its form (the decision of the renderer).
+    /// null — the form waits for a press, filled with the address or empty.
+    /// </summary>
+    public required AuthPageScriptEmailAutoSubmit? EmailAutoSubmit { get; init; }
+
+    /// <summary>
     /// Name of the root attribute carrying the state of the page. The script writes it and the
     /// stylesheet decides what each state shows, so both sides keep one source for the name.
     /// </summary>
@@ -184,6 +191,15 @@ internal sealed record AuthPageScriptConfig
     public required string AnswerInLinkBrowserText { get; init; }
 
     /// <summary>
+    /// The line the page shows once a status says the sign-in went on in the tab the link of its letter was
+    /// opened in (SPEC-007 UI-136) — on <c>AwaitingWebConfirmation</c>, a step of the claims completion and
+    /// <c>Completed</c>: that tab goes to the callback, so the page does not leave for it and stays on its own
+    /// screen; on <c>Failed</c> it shows its line of the refusal instead, again without leaving. Empty — the page
+    /// does not leave for a callback, and no status carries the mark for it.
+    /// </summary>
+    public required string ContinuedInLinkTabText { get; init; }
+
+    /// <summary>
     /// How the page replaces its hop QR codes before their tokens expire, over the hub method
     /// <see cref="AuthPageScriptHub.ReissueHopQrMethod"/>; null — the page shows no QR code whose token
     /// expires before the transaction, and the script starts no replacement at all.
@@ -269,6 +285,12 @@ internal sealed record AuthPageScriptConfig
     /// null — the page remembers nothing.
     /// </summary>
     public required AuthPageScriptRememberChannel? RememberChannel { get; init; }
+
+    /// <summary>
+    /// The record the page leaves in the session storage of its tab when a link takes that tab into a channel
+    /// whose chat is a page of the core; null — the scanner page of the unified hop QR code, which leaves none.
+    /// </summary>
+    public required AuthPageScriptChannelDeparture? ChannelDeparture { get; init; }
 
     /// <summary>
     /// The "Any channel" tab of a page of the unified QR code that keeps the per-channel QR codes: how the
@@ -387,6 +409,7 @@ internal sealed record AuthPageScriptClaimCompletion(
 /// <param name="EmailSent">Confirmation that the letter was sent; carries the <c>{0}</c> slot of the address.</param>
 /// <param name="EmailError">Line shown when the letter could not be sent; it names the mail rather than the link where the mail carries a code.</param>
 /// <param name="EmailSendAgain">Text of the button of the email form once a letter has been sent.</param>
+/// <param name="EmailSendAgainIn">Text of the "Send again" link of the step of the code while the interval between two mails runs; carries the <c>{0}</c> slot of the wait.</param>
 /// <param name="HopReopened">Warning of a hop link opened once more from another browser.</param>
 internal sealed record AuthPageScriptTexts(
     string Confirmed,
@@ -397,6 +420,7 @@ internal sealed record AuthPageScriptTexts(
     string EmailSent,
     string EmailError,
     string EmailSendAgain,
+    string EmailSendAgainIn,
     string HopReopened);
 
 /// <summary>
@@ -414,6 +438,16 @@ internal sealed record AuthPageScriptEmailCode(
     string AddressSlot,
     string CheckError,
     int Length);
+
+/// <summary>
+/// What the page needs to send its email form by itself once: the form is opened and sent through the handler
+/// a press of its button runs, so the start, its limits and the line of the answer are those of the press. The
+/// page leaves the address of itself in the session storage of the tab under <paramref name="StorageKey"/>
+/// before it sends, and sends nothing when the record names the same address: a reload or a return to the page
+/// sends no second mail by itself, and a tab whose storage cannot be written sends none at all.
+/// </summary>
+/// <param name="StorageKey">Key of the record in the session storage of the tab.</param>
+internal sealed record AuthPageScriptEmailAutoSubmit(string StorageKey);
 
 /// <summary>
 /// The pair of hop codes whose lines the sign-in page shows as one (SPEC-025 HOP-101): the line of the opened
@@ -527,8 +561,11 @@ internal sealed record AuthPageScriptAnyChannelTab(
 /// <para>
 /// The moment a channel is remembered is the moment it has shown it works: the first of
 /// <paramref name="AnswerStatusCodes"/> naming it — the answer of its bot, the opened link or the received
-/// mail of Email — or, on the scanner page, a tap on a link into it (<paramref name="TapSelector"/>). An event
-/// naming no channel, or a channel outside the page, remembers nothing.
+/// mail of Email — or a tap on a link into it (<paramref name="TapSelector"/>): on the scanner page any such
+/// link, on any other page a link into a channel whose chat is a page of the core, which has no bot to
+/// answer — whether the link takes the page away in its own tab or is given a new tab for another origin
+/// (<see cref="AuthPageScriptChannelDeparture"/>). An event naming no channel, or a channel outside the page,
+/// remembers nothing.
 /// </para>
 /// </summary>
 /// <param name="ChannelTypes">The channel types of the page, in the order of its panels.</param>
@@ -537,8 +574,10 @@ internal sealed record AuthPageScriptAnyChannelTab(
 /// remembers by the tap.
 /// </param>
 /// <param name="TapSelector">
-/// Selector of a link into a channel inside its panel, whose tap remembers that channel — the scanner page
-/// only; null — the page remembers by the status codes.
+/// Selector of a link into a channel inside its panel, whose tap remembers that channel: every link into it on
+/// the scanner page, the link the server renders to open it in the tab of the page on any other — bound
+/// before the script gives that link a new tab for another origin, so it remembers in either tab; null — the
+/// page remembers by the status codes alone.
 /// </param>
 /// <param name="Hint">The hint of the last channel; null — the page has it off.</param>
 /// <param name="Checkbox">
@@ -551,6 +590,41 @@ internal sealed record AuthPageScriptRememberChannel(
     string? TapSelector,
     AuthPageScriptLastChannelHint? Hint,
     AuthPageScriptRememberCheckbox? Checkbox);
+
+/// <summary>
+/// The record the sign-in window and the entry page of a confirmation leave in the session storage of their
+/// tab when a link takes that tab into a channel whose chat is a page of the core: the page of the channel,
+/// come up in the same tab, finds by it that the tab left this page, and takes the transaction on to where
+/// this page would have gone, or back to this page. A cookie could not tell it: the mark of the page of the
+/// channel is given to every browser that comes back from the provider, the phone of a QR code included.
+/// <para>
+/// The record is written on the activation (<c>click</c>) of such a link, by the primary button without a
+/// modifier, and on nothing else: a link opened into another tab leaves this page where it is and no record
+/// behind. One record per tab, under <paramref name="StorageKey"/>; a new one replaces the last. A storage
+/// that refuses the write leaves no record, and the link is followed all the same. The value is a JSON
+/// object of three strings, all present: <c>tx</c> — the external session identifier of the page;
+/// <c>continue</c> — where the page would go on, root-relative with the path base applied: the browser
+/// callback of the sign-in path, or the confirming question of a page without it (SPEC-039 E29), empty —
+/// neither; <c>return</c> — the address of the page itself, its path and query. The reader takes the record
+/// only for its own transaction and only a root-relative address of it.
+/// </para>
+/// <para>
+/// The session storage of a tab is kept per origin, so a page of the channel served from another origin than
+/// the page reads no record. Before it binds the record, the script gives such a link
+/// <paramref name="NewTabTarget"/> and <paramref name="NewTabRel"/>: the channel opens in a new tab, as every
+/// other channel does, the page stays under it to follow the transaction, and the link leaves no record. The
+/// tap that remembers the channel is bound before that and stays on the link.
+/// </para>
+/// </summary>
+/// <param name="StorageKey">Key of the record in the session storage of the tab.</param>
+/// <param name="LinkSelector">Selector of the links, inside the channel container, whose activation writes the record.</param>
+/// <param name="NewTabTarget">Target given to such a link whose channel is served from another origin.</param>
+/// <param name="NewTabRel">Relation given to such a link whose channel is served from another origin.</param>
+internal sealed record AuthPageScriptChannelDeparture(
+    string StorageKey,
+    string LinkSelector,
+    string NewTabTarget,
+    string NewTabRel);
 
 /// <summary>
 /// The checkbox that remembers the channel on a page of the unified QR code (SPEC-025 HOP-187), as the script

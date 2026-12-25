@@ -205,8 +205,13 @@ Veriqa.Core.Configuration.ConfigValueDomain<T>.ConfigValueDomain(System.Func<T, 
 Veriqa.Core.Configuration.ConfigValueDomain<T>.ConfigValueDomain(System.Func<T, bool>! admits, string! boundary, string! correctAt, Veriqa.Core.Configuration.ConfigValueRejectionPolicy onRejected = Veriqa.Core.Configuration.ConfigValueRejectionPolicy.SkipStep) -> void
 Veriqa.Core.Configuration.ConfigValueDomain<T>.CorrectAt.get -> string?
 Veriqa.Core.Configuration.ConfigValueDomain<T>.OnRejected.get -> Veriqa.Core.Configuration.ConfigValueRejectionPolicy
+Veriqa.Core.Configuration.ConfigValueRejectedException
+Veriqa.Core.Configuration.ConfigValueRejectedException.ConfigValueRejectedException(string! keyName, Veriqa.Core.Configuration.ConfigLevel level) -> void
+Veriqa.Core.Configuration.ConfigValueRejectedException.KeyName.get -> string!
+Veriqa.Core.Configuration.ConfigValueRejectedException.Level.get -> Veriqa.Core.Configuration.ConfigLevel
 Veriqa.Core.Configuration.ConfigValueRejectionPolicy
 Veriqa.Core.Configuration.ConfigValueRejectionPolicy.FailStart = 1 -> Veriqa.Core.Configuration.ConfigValueRejectionPolicy
+Veriqa.Core.Configuration.ConfigValueRejectionPolicy.RefuseResolution = 2 -> Veriqa.Core.Configuration.ConfigValueRejectionPolicy
 Veriqa.Core.Configuration.ConfigValueRejectionPolicy.SkipStep = 0 -> Veriqa.Core.Configuration.ConfigValueRejectionPolicy
 Veriqa.Core.Configuration.ConfigWalkedValue<T>
 Veriqa.Core.Configuration.ConfigWalkedValue<T>.ConfigWalkedValue() -> void
@@ -269,6 +274,7 @@ Veriqa.Core.Configuration.IConfigRecordReader<TRecord>.ReadAsync(Veriqa.Core.Con
 Veriqa.Core.Configuration.IConfigResolutionCache
 Veriqa.Core.Configuration.IConfigResolutionCache.ForgetAsync(Veriqa.Core.Configuration.ConfigCacheKey key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
 Veriqa.Core.Configuration.IConfigResolutionCache.GetLastGoodOrNoneAsync<T>(Veriqa.Core.Configuration.ConfigCacheKey key, bool isSecret, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Veriqa.Core.Configuration.LayerValue<T>>
+Veriqa.Core.Configuration.IConfigResolutionCache.GetLastReadAsync<T>(Veriqa.Core.Configuration.ConfigCacheKey key, bool isSecret, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Veriqa.Core.Configuration.LayerValue<T>?>
 Veriqa.Core.Configuration.IConfigResolutionCache.GetOrCreateAsync<T>(Veriqa.Core.Configuration.ConfigCacheKey key, Veriqa.Core.Configuration.ConfigCachePolicy! policy, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<Veriqa.Core.Configuration.LayerValue<T>>>! read, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Veriqa.Core.Configuration.LayerValue<T>>
 Veriqa.Core.Configuration.IConfigResolutionCache.StoreLastGoodAsync<T>(Veriqa.Core.Configuration.ConfigCacheKey key, bool isSecret, Veriqa.Core.Configuration.LayerValue<T> layer, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Veriqa.Core.Configuration.LayerValue<T>>
 Veriqa.Core.Configuration.IConfigSnapshotCatalog

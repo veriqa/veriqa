@@ -52,6 +52,11 @@ internal sealed class RedisTransactionStore : ITransactionStore, ISupportsNative
     private const string ConfirmedIndexSegment = "confirmed:index";
 
     /// <summary>
+    /// Key segment for the record of the master key.
+    /// </summary>
+    private const string MasterKeyRecordSegment = "master-key:record";
+
+    /// <summary>
     /// What the expiry pass reads from its index: the records a deadline still ends.
     /// </summary>
     private static readonly IndexedSweep ExpirySweep = new("expiry index", TransactionStateMachine.ExpirableStates);
@@ -237,6 +242,44 @@ redis.call('SET', KEYS[1], cjson.encode(obj), 'KEEPTTL')
 return 1";
 
     /// <summary>
+    /// Lua script for the conditional change of the master key record (SPEC-046 C51): the comparison with the
+    /// expected record and the write run as one step. The record is a hash of three fields and has no TTL.
+    /// KEYS[1] — key of the master key record.
+    /// ARGV[1..3] — expected label, algorithm and date; three empty strings — no record is expected.
+    /// ARGV[4..6] — new label, algorithm and date; absent — the record is removed.
+    /// Returns: 1 — changed by this call; 0 — the stored record is not the expected one.
+    /// </summary>
+    private const string ReplaceMasterKeyRecordLuaScript = $@"
+local stored = redis.call('HMGET', KEYS[1], '{nameof(MasterKeyRecord.KeyLabel)}', '{nameof(MasterKeyRecord.SubjectAlgorithm)}', '{nameof(MasterKeyRecord.EffectiveFrom)}')
+for i = 1, 3 do
+    if (stored[i] or '') ~= ARGV[i] then
+        return 0
+    end
+end
+if #ARGV == 3 then
+    redis.call('DEL', KEYS[1])
+else
+    redis.call('HSET', KEYS[1], '{nameof(MasterKeyRecord.KeyLabel)}', ARGV[4], '{nameof(MasterKeyRecord.SubjectAlgorithm)}', ARGV[5], '{nameof(MasterKeyRecord.EffectiveFrom)}', ARGV[6])
+end
+return 1";
+
+    /// <summary>
+    /// Format of the date in the master key record hash: the round-trip form, so the date read equals the
+    /// date written.
+    /// </summary>
+    private const string MasterKeyRecordDateFormat = "O";
+
+    /// <summary>
+    /// Fields of the master key record hash, in the order the record is read.
+    /// </summary>
+    private static readonly RedisValue[] MasterKeyRecordFields =
+    [
+        nameof(MasterKeyRecord.KeyLabel),
+        nameof(MasterKeyRecord.SubjectAlgorithm),
+        nameof(MasterKeyRecord.EffectiveFrom)
+    ];
+
+    /// <summary>
     /// Document fields written only by conditional writes — the hop observations, the surface, the
     /// outcomes and the form token fingerprint of the claims completion — carried over from the stored
     /// document by every update. The document keys are the entity property names: the store's serializer options set no naming
@@ -302,6 +345,16 @@ return 1";
     private readonly TimeProvider _timeProvider;
 
     /// <summary>
+    /// Mapper between the transaction and the stored form of its document.
+    /// </summary>
+    private readonly TransactionEntityMapper _mapper;
+
+    /// <summary>
+    /// The fingerprint of the sign-in subject scope the names of the sign-in subject index keys carry.
+    /// </summary>
+    private readonly SignInScopeIndexFingerprint _scopeFingerprint;
+
+    /// <summary>
     /// Creates an instance of the Redis transaction store.
     /// </summary>
     /// <param name="connectionMultiplexer">Redis connection multiplexer.</param>
@@ -309,18 +362,24 @@ return 1";
     /// <param name="engineOptions">Transaction Engine configuration.</param>
     /// <param name="logger">Logger.</param>
     /// <param name="timeProvider">Time provider.</param>
+    /// <param name="mapper">Mapper between the transaction and the stored form of its document.</param>
+    /// <param name="scopeFingerprint">The fingerprint of the sign-in subject scope the index key names carry.</param>
     public RedisTransactionStore(
         IConnectionMultiplexer connectionMultiplexer,
         IOptions<RedisTransactionStoreOptions> options,
         IOptionsMonitor<TransactionEngineOptions> engineOptions,
         ILogger<RedisTransactionStore> logger,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        TransactionEntityMapper mapper,
+        SignInScopeIndexFingerprint scopeFingerprint)
     {
         _options = options.Value;
         _engineOptions = engineOptions;
         _db = connectionMultiplexer.GetDatabase();
         _logger = logger;
         _timeProvider = timeProvider;
+        _mapper = mapper;
+        _scopeFingerprint = scopeFingerprint;
     }
 
     /// <inheritdoc />
@@ -330,7 +389,7 @@ return 1";
         // Guarantees that under a data race either both keys are written or neither is.
         ArgumentNullException.ThrowIfNull(transaction);
 
-        var entity = TransactionEntityMapper.ToEntity(transaction);
+        var entity = _mapper.ToEntity(transaction);
         var json = SerializeEntity(entity);
         var mainKey = GetTransactionKey(transaction.Id.ToString());
         var expirySecs = GetExpirySecs(entity.ExpiresAt);
@@ -398,6 +457,10 @@ return 1";
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// A record a protected field of which cannot be restored here (SPEC-046 E38) is answered as absent and
+    /// reported; the record and its indexes stay.
+    /// </remarks>
     public async Task<Transaction?> GetByIdAsync(TransactionId id, CancellationToken cancellationToken = default)
     {
         // Get the transaction JSON by key and deserialize it
@@ -405,11 +468,15 @@ return 1";
         var entity = await GetEntityAsync(mainKey);
 
         return entity is not null
-            ? TransactionEntityMapper.ToDomain(entity)
+            ? ReadOrAnswerAbsent(entity)
             : null;
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// A record a protected field of which cannot be restored here (SPEC-046 E38) is answered as absent and
+    /// reported; the record and its idempotency key stay — only a missing record makes the key stale.
+    /// </remarks>
     public async Task<Transaction?> GetByIdempotencyKeyAsync(
         string scope,
         string key,
@@ -435,7 +502,7 @@ return 1";
             return null;
         }
 
-        return TransactionEntityMapper.ToDomain(entity);
+        return ReadOrAnswerAbsent(entity);
     }
 
     /// <inheritdoc />
@@ -447,7 +514,7 @@ return 1";
         // Atomic CAS via Lua: check the token and update the JSON, re-stating the key deadline.
         // ExpiresAt is immutable after creation; the deadline of the key is derived from it and from
         // the state being written (ComputeEffectiveExpiryTimestamp), so every write passes it as EXPIREAT.
-        var entity = TransactionEntityMapper.ToEntity(transaction);
+        var entity = _mapper.ToEntity(transaction);
         var newJson = SerializeEntity(entity);
         var mainKey = GetTransactionKey(transaction.Id.ToString());
 
@@ -512,7 +579,9 @@ return 1";
     /// equality decides. The set is cleaned lazily, here: an id whose key is gone (deleted by TTL, which
     /// does not touch the set) leaves it in a single SREM. An id of a transaction that is stored but no
     /// longer Pending stays — its key dies by TTL and the id follows on a later read. A record this
-    /// build cannot read is reported and skipped, and its id stays for a build that reads it.
+    /// build cannot read is reported and skipped, and its id stays for a build that reads it; so does a
+    /// record a protected field of which cannot be restored here (SPEC-046 E38) — its id leaves the set on a
+    /// read after its key dies by TTL.
     /// </remarks>
     public async Task<IReadOnlyList<Transaction>> GetPendingSignInsAsync(
         SignInSubjectScope scope,
@@ -566,8 +635,10 @@ return 1";
     /// <remarks>
     /// Uses the expiry sorted set index to efficiently find expired transactions.
     /// Loads entities via MGET (batch), then decides on every record on its own — the three outcomes
-    /// are <see cref="IndexedRecordOutcome"/>. Removing an id from the index is the right of exactly two
-    /// of them: the record is gone, or the record is understood and the pass can do nothing with it.
+    /// are <see cref="IndexedRecordOutcome"/>. Removing an id from the index is the right of exactly three
+    /// of them: the record is gone, the record is understood and the pass can do nothing with it, or a
+    /// protected field of the record cannot be restored with the keys of this instance (SPEC-046 E38) — the
+    /// record is not returned, and its key leaves by its TTL.
     /// "This build could not read the record" is not one of them: that is a property of the build, not
     /// of the record, and the removal is irreversible (only AddAsync ever puts an id back), so the id
     /// stays in the shared index for a build that reads it. The ids to remove leave in a single ZREM.
@@ -645,7 +716,8 @@ return 1";
     /// terminal state takes it out. Reads the ids scored strictly below <paramref name="confirmedBefore"/>,
     /// loads the entities via MGET (batch) and decides on every record by the rules of the expiry pass
     /// (<see cref="IndexedRecordOutcome"/>): the id leaves the index when the record is gone or is read in
-    /// a known state other than Confirmed, and stays when this build cannot read the record. The stored
+    /// a known state other than Confirmed or when a protected field of it cannot be restored with the keys of
+    /// this instance (SPEC-046 E38), and stays when this build cannot read the record. The stored
     /// document decides, not the score: a confirmed record whose UpdatedAt is not before
     /// <paramref name="confirmedBefore"/> (its score lagged behind a failed re-add) is not returned and
     /// keeps its place. The ids to remove leave in a single ZREM. A transaction confirmed by a build
@@ -730,7 +802,7 @@ return 1";
         return WriteObservationOnceAsync(
             id,
             nameof(TransactionEntity.ScannerContextSnapshotJson),
-            TransactionEntityMapper.SerializeScannerContext(snapshot));
+            _mapper.ToStoredScannerContext(snapshot));
     }
 
     /// <inheritdoc />
@@ -809,7 +881,12 @@ return 1";
     /// only while the state is still Pending and both the mark and the list are exactly the ones read.
     /// Losing the swap means another write changed the document in between; the loop reads again and
     /// decides anew. It ends: every lost swap is a write that did go through, and the writes that can
-    /// change these fields are bounded — an outcome per missing claim, the state leaving Pending.
+    /// change these fields are bounded — an outcome per missing claim, the state leaving Pending, and each
+    /// <see cref="UpdateAsync"/> of the transaction, which writes the mark anew (with encryption on, as a
+    /// new stored text every time) while a transaction is updated a finite number of times.
+    /// The condition compares the stored text read, not a value protected anew: protecting one value twice
+    /// gives two texts. A record whose mark or outcomes cannot be restored here (SPEC-046 E38) records
+    /// nothing.
     /// </remarks>
     public async Task<bool> TryRecordClaimResultAsync(
         TransactionId id,
@@ -828,20 +905,22 @@ return 1";
                 return false;
             }
 
-            var results = TransactionEntityMapper.DeserializeClaimCompletionResults(entity.ClaimCompletionResultsJson);
+            if (!_mapper.TryReadClaimCompletion(entity.ClaimCompletionJson, entity.ClaimCompletionResultsJson, out var items, out var results))
+            {
+                _logger.LogWarning(
+                    "A claim outcome is not recorded in Redis: a protected field of the transaction cannot be restored with the keys of this instance. TransactionId: {TransactionId}",
+                    entity.Id);
+
+                return false;
+            }
 
             if (!Enum.TryParse<TransactionState>(entity.State, out var state)
-                || !ClaimCompletionWrites.CanRecord(
-                    state,
-                    TransactionEntityMapper.DeserializeClaimCompletionItems(entity.ClaimCompletionJson),
-                    results,
-                    result.Claim))
+                || !ClaimCompletionWrites.CanRecord(state, items, results, result.Claim))
             {
                 return false;
             }
 
-            var newResultsJson = TransactionEntityMapper.SerializeClaimCompletionResults(
-                ClaimCompletionWrites.Append(results, result));
+            var newResultsJson = _mapper.ToStoredClaimCompletionResults(ClaimCompletionWrites.Append(results, result));
 
             var written = await _db.ScriptEvaluateAsync(
                 WriteClaimCompletionFieldLuaScript,
@@ -861,6 +940,75 @@ return 1";
                 return true;
             }
         }
+    }
+
+    /// <inheritdoc />
+    public bool KeepsMasterKeyRecord => true;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Only a missing hash is "no record". A hash without a readable date is a damaged record and ends in a
+    /// <see cref="FormatException"/>.
+    /// </remarks>
+    public async Task<MasterKeyRecord?> GetMasterKeyRecordAsync(CancellationToken cancellationToken = default)
+    {
+        var fields = await _db.HashGetAsync(GetMasterKeyRecordKey(), MasterKeyRecordFields);
+
+        if (Array.TrueForAll(fields, field => field.IsNull))
+        {
+            return null;
+        }
+
+        return new MasterKeyRecord(
+            fields[0].ToString(),
+            fields[1].ToString(),
+            DateTimeOffset.ParseExact(
+                fields[2].ToString(),
+                MasterKeyRecordDateFormat,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.RoundtripKind));
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The comparison and the write are one Lua script. It sets no deadline on the key.
+    /// </remarks>
+    public async Task<bool> TryReplaceMasterKeyRecordAsync(
+        MasterKeyRecord? expected,
+        MasterKeyRecord? replacement,
+        CancellationToken cancellationToken = default)
+    {
+        if (expected is null && replacement is null)
+        {
+            throw new ArgumentException("Either the expected or the new master key record is required.", nameof(replacement));
+        }
+
+        RedisValue[] expectedValues = expected is null
+            ? [string.Empty, string.Empty, string.Empty]
+            : ToRedisValues(expected);
+        RedisValue[] newValues = replacement is null ? [] : ToRedisValues(replacement);
+
+        var result = await _db.ScriptEvaluateAsync(
+            ReplaceMasterKeyRecordLuaScript,
+            new RedisKey[] { GetMasterKeyRecordKey() },
+            [.. expectedValues, .. newValues]);
+
+        return (long)result == 1L;
+    }
+
+    /// <summary>
+    /// Writes a master key record as the values of its hash fields.
+    /// </summary>
+    /// <param name="record">Record to write.</param>
+    /// <returns>Values in the order of <see cref="MasterKeyRecordFields"/>.</returns>
+    private static RedisValue[] ToRedisValues(MasterKeyRecord record)
+    {
+        return
+        [
+            record.KeyLabel,
+            record.SubjectAlgorithm,
+            record.EffectiveFrom.ToString(MasterKeyRecordDateFormat, CultureInfo.InvariantCulture)
+        ];
     }
 
     /// <summary>
@@ -1008,14 +1156,22 @@ return 1";
                     rawValue.ToString(),
                     TransactionEntityMapper.SerializerOptions);
 
-            if (entity is not null)
+            if (entity is null)
             {
-                return TransactionEntityMapper.ToDomain(entity);
+                _logger.LogWarning(
+                    "A record of the sign-in subject index holds no transaction document and is skipped. TransactionId: {TransactionId}",
+                    transactionId.ToString());
             }
-
-            _logger.LogWarning(
-                "A record of the sign-in subject index holds no transaction document and is skipped. TransactionId: {TransactionId}",
-                transactionId.ToString());
+            else if (_mapper.TryToDomain(entity, out var transaction))
+            {
+                return transaction;
+            }
+            else
+            {
+                _logger.LogWarning(
+                    "A record of the sign-in subject index cannot be read: a protected field cannot be restored with the keys of this instance. It is skipped. TransactionId: {TransactionId}",
+                    transactionId.ToString());
+            }
         }
         catch (Exception failure) when (failure is not OperationCanceledException)
         {
@@ -1034,7 +1190,10 @@ return 1";
     /// the same rules. Every way this build can fail to read a stored
     /// record — an empty value, unreadable JSON, the JSON literal null, a state name it does not know,
     /// a field its mapper rejects — ends in the same outcome: reported and left where it is. Only the
-    /// absence of the key itself says the record is gone. Nothing here throws:
+    /// absence of the key itself says the record is gone. A record in a state the pass acts on, a
+    /// protected field of which cannot be restored with the keys of this instance (SPEC-046 E38), is
+    /// reported and leaves the index: it is not a build that cannot read it but keys that are not there, and
+    /// left in the index it would take a slot of every batch until its key dies. Nothing here throws:
     /// a throw on one unreadable record would take down the whole pass, and with it every transaction
     /// of the batch, on every interval until the key dies by TTL.
     /// </summary>
@@ -1102,13 +1261,45 @@ return 1";
 
         try
         {
-            return (IndexedRecordOutcome.Take, TransactionEntityMapper.ToDomain(entity));
+            if (_mapper.TryToDomain(entity, out var transaction))
+            {
+                return (IndexedRecordOutcome.Take, transaction);
+            }
         }
         catch (Exception failure) when (failure is not OperationCanceledException)
         {
             // The state was known, some other field of the record is not: same class, same outcome.
             return LeaveForABuildThatReadsIt(transactionId, sweep, "the stored record does not rehydrate on this build", entity.State, failure);
         }
+
+        // A protected field cannot be restored: the record is not returned, its id leaves the index, and the
+        // key leaves by its TTL.
+        _logger.LogWarning(
+            "A cleanup pass cannot read a record of the {Index}: a protected field cannot be restored with the keys of this instance. It leaves the index. TransactionId: {TransactionId}",
+            sweep.IndexName,
+            transactionId.ToString());
+
+        return (IndexedRecordOutcome.DropFromIndex, null);
+    }
+
+    /// <summary>
+    /// Reads a record looked up by its key, answering it as absent when a protected field of it cannot be
+    /// restored here (SPEC-046 E38). The record and its indexes stay.
+    /// </summary>
+    /// <param name="entity">Record as it was read.</param>
+    /// <returns>The transaction, or null when the record cannot be read here.</returns>
+    private Transaction? ReadOrAnswerAbsent(TransactionEntity entity)
+    {
+        if (_mapper.TryToDomain(entity, out var transaction))
+        {
+            return transaction;
+        }
+
+        _logger.LogWarning(
+            "A transaction in Redis cannot be read: a protected field cannot be restored with the keys of this instance. It is answered as absent. TransactionId: {TransactionId}",
+            entity.Id);
+
+        return null;
     }
 
     /// <summary>
@@ -1176,7 +1367,7 @@ return 1";
     /// <returns>Redis set key.</returns>
     private string GetSignInSubjectIndexKey(SignInSubjectScope scope)
     {
-        return string.Concat(_options.KeyPrefix, SignInSubjectIndexSegment, scope.ToFingerprint());
+        return string.Concat(_options.KeyPrefix, SignInSubjectIndexSegment, _scopeFingerprint.Compute(scope));
     }
 
     /// <summary>
@@ -1195,6 +1386,15 @@ return 1";
     private string GetConfirmedIndexKey()
     {
         return string.Concat(_options.KeyPrefix, ConfirmedIndexSegment);
+    }
+
+    /// <summary>
+    /// Builds the key for the record of the master key.
+    /// </summary>
+    /// <returns>Redis hash key.</returns>
+    private string GetMasterKeyRecordKey()
+    {
+        return string.Concat(_options.KeyPrefix, MasterKeyRecordSegment);
     }
 
     /// <summary>
@@ -1348,8 +1548,9 @@ return 1";
         Take,
 
         /// <summary>
-        /// The pass has nothing left to do with the record — it is gone, or it is read and past the
-        /// part of the lifecycle the pass acts on. Its id leaves the index.
+        /// The pass has nothing left to do with the record — it is gone, it is read and past the
+        /// part of the lifecycle the pass acts on, or a protected field of it cannot be restored with the keys
+        /// of this instance (SPEC-046 E38) and its key leaves by its TTL. Its id leaves the index.
         /// </summary>
         DropFromIndex,
 

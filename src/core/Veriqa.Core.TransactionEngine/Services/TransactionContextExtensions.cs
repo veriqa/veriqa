@@ -36,21 +36,17 @@ public static class TransactionContextExtensions
     }
 
     /// <summary>
-    /// Whether the tenant of the transaction is unknown because its resolution failed at creation
-    /// (<see cref="OidcContext.TenantResolutionFailed"/>), rather than stated as none. The collected claims
-    /// store is keyed by the tenant, so such a transaction neither reads nor writes it (SPEC-041 E62).
+    /// Whether the sign-in was started by a device through the Device Authorization Grant (RFC 8628,
+    /// <see cref="OidcContext.DeviceAuthorization"/>). The one place this is asked: everything that relies
+    /// on the browser that started the sign-in branches on it instead of testing the missing fields.
     /// </summary>
-    /// <remarks>
-    /// Only the OIDC context can carry the failure: a server-to-server transaction states its tenant in the
-    /// request context, which nobody resolves, and the two containers are never populated together.
-    /// </remarks>
     /// <param name="transaction">Transaction whose context is read.</param>
-    /// <returns>true — the tenant resolution failed.</returns>
-    internal static bool HasFailedTenantResolution(this Transaction transaction)
+    /// <returns>true — a device started the sign-in, and no browser is bound to it.</returns>
+    internal static bool IsStartedByDevice(this Transaction transaction)
     {
         ArgumentNullException.ThrowIfNull(transaction);
 
-        return transaction.OidcContext is { TenantResolutionFailed: true };
+        return transaction.OidcContext is { DeviceAuthorization: true };
     }
 
     /// <summary>
@@ -115,6 +111,37 @@ public static class TransactionContextExtensions
         ArgumentNullException.ThrowIfNull(transaction);
 
         return transaction.RequestContext?.UiTimeZone ?? transaction.OidcContext?.UiTimeZone;
+    }
+
+    /// <summary>
+    /// The <c>login_hint</c> the relying party stated for the transaction (OIDC Core §3.1.2.1): the field of
+    /// the server-to-server request of a confirmation, or the parameter of the authorization request of a
+    /// sign-in. Personal data: never written to a log, the audit trail or an error message.
+    /// </summary>
+    /// <param name="transaction">Transaction whose context is read.</param>
+    /// <returns>The hint, or null when the transaction was created without one.</returns>
+    public static string? GetLoginHint(this Transaction transaction)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return transaction.RequestContext?.LoginHint ?? transaction.OidcContext?.LoginHint;
+    }
+
+    /// <summary>
+    /// Whether the <c>login_hint</c> of the transaction (<see cref="GetLoginHint"/>) was stated by an
+    /// authenticated client, so that it may act on its own and not only fill a field: the server-to-server
+    /// request of a confirmation is authenticated by the credentials of the client, and a sign-in counts only
+    /// a hint of a pushed authorization request of a confidential client
+    /// (<see cref="OidcContext.LoginHintFromConfidentialPar"/>). A hint the browser carried is never trusted.
+    /// </summary>
+    /// <param name="transaction">Transaction whose context is read.</param>
+    /// <returns>true — the transaction has a hint, and a trusted one.</returns>
+    public static bool IsLoginHintTrusted(this Transaction transaction)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        return transaction.RequestContext is { LoginHint: not null }
+            || transaction.OidcContext is { LoginHint: not null, LoginHintFromConfidentialPar: true };
     }
 
     /// <summary>

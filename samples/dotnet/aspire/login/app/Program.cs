@@ -10,6 +10,7 @@
 // Run this project through the AppHost (`dotnet run` in the parent directory), not on its own:
 // without Aspire the connection string is absent and startup fails with an explicit error.
 
+using Microsoft.AspNetCore.DataProtection;
 using Veriqa.Core.AuthServer.DependencyInjection;
 using Veriqa.Core.ChannelAdapter.DependencyInjection;
 using Veriqa.Core.AuthServer.Infrastructure;
@@ -28,6 +29,20 @@ var transactionStoreConnectionString =
     ?? throw new InvalidOperationException(
         $"Connection string '{TransactionStoreConnectionName}' is not set: "
         + "run this sample through its Aspire AppHost.");
+
+// Encryption keys of ASP.NET Core Data Protection: they encrypt the transactions (the transaction
+// encryption is on in appsettings.json), so they are kept in a stated directory that outlives the
+// process, and not in the Redis of the transactions — a copy of that Redis must not carry the keys to
+// read it. The directory comes from configuration; a relative path is taken from the content root.
+const string KeysDirectoryKey = "DataProtection:KeysDirectory";
+
+var keysDirectory =
+    builder.Configuration[KeysDirectoryKey]
+    ?? throw new InvalidOperationException($"The directory of the encryption keys is not set at '{KeysDirectoryKey}'.");
+
+builder.Services
+    .AddDataProtection()
+    .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(builder.Environment.ContentRootPath, keysDirectory)));
 
 // Wiring up Veriqa AuthServer: the OpenIddict issuer is embedded in the application process,
 // while the transaction store is an orchestrated resource.

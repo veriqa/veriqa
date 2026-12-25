@@ -763,7 +763,7 @@ internal sealed class ViberChannelAdapter : IChannelAdapter
             ChannelType = ChannelTypes.Viber,
             IsBot = false,
             ChannelUserId = userId,
-            DisplayName = TrimOrNull(user.Name) ?? userId,
+            DisplayName = TrimOrNull(user.Name),
             AvatarUrl = TrimOrNull(user.Avatar),
 
             // The language of the user's device: the source of the locale claim and the head of

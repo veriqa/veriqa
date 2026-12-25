@@ -6,6 +6,7 @@ using System.Text;
 using MimeKit;
 using MimeKit.Cryptography;
 using MimeKit.Text;
+using MimeKit.Utils;
 
 using Veriqa.Core.ChannelAdapter.Email.Configuration;
 using Veriqa.Core.ChannelAdapter.Email.Constants;
@@ -60,7 +61,7 @@ internal static class EmailImapMessageReader
 
         return new InboundEmailMessage(
             MessageId: string.IsNullOrWhiteSpace(mail.MessageId) ? fallbackMessageId : mail.MessageId,
-            FromAddress: mail.From.Mailboxes.FirstOrDefault()?.Address ?? string.Empty,
+            FromAddress: ReadSender(mail),
             EnvelopeSender: ReadEnvelopeSender(mail),
             ToAddress: ReadRecipient(mail, inbound.InboundAddress),
             Subject: mail.Subject ?? string.Empty,
@@ -176,6 +177,40 @@ internal static class EmailImapMessageReader
         }
 
         return first;
+    }
+
+    /// <summary>
+    /// Reads the sender of the mail — the first mailbox of the <c>From</c> header — in the same raw form a
+    /// webhook hands over: <c>"Name" &lt;address&gt;</c> when the header carries a display name, the bare
+    /// address otherwise. The inbound processor reads the address and the alias out of this one value, so the
+    /// display name reaches the snapshot exactly as it does for a webhook (SPEC-016 §6.3).
+    /// </summary>
+    /// <remarks>
+    /// MimeKit has already decoded an RFC 2047 name, so the value carries the name as text. A decoded name
+    /// may hold control characters (a line break is just an encoded byte), and a quoted name with a line break
+    /// is not an address the processor can parse — the sender would then fail verification over a name nobody
+    /// trusts. Control characters therefore become spaces here, which is what the sanitizer of the alias does
+    /// with them anyway.
+    /// </remarks>
+    /// <param name="mail">The mail.</param>
+    /// <returns>The sender, or an empty string when the mail names none.</returns>
+    private static string ReadSender(MimeMessage mail)
+    {
+        var mailbox = mail.From.Mailboxes.FirstOrDefault();
+
+        if (mailbox is null)
+        {
+            return string.Empty;
+        }
+
+        if (string.IsNullOrWhiteSpace(mailbox.Name))
+        {
+            return mailbox.Address;
+        }
+
+        var name = string.Concat(mailbox.Name.Select(character => char.IsControl(character) ? ' ' : character));
+
+        return $"{MimeUtils.Quote(name)} <{mailbox.Address}>";
     }
 
     /// <summary>

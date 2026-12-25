@@ -5,7 +5,6 @@ using System.Net;
 using Veriqa.Core.ChannelAdapter.Domain;
 using Veriqa.Core.ChannelAdapter.Pipeline;
 using Veriqa.Core.TransactionEngine.Domain;
-using Veriqa.Core.TransactionEngine.MessageTemplates;
 
 namespace Veriqa.Core.AuthServer.UI;
 
@@ -28,11 +27,10 @@ internal static class ConfirmationSubjectText
     /// </summary>
     /// <remarks>
     /// The wording is asked of the SAME factory the page that asks the question asks: one engine of
-    /// substitution, one set of render protections, one place they have to be right (SPEC-039 R8). The one
+    /// substitution, one set of render protections, one place they have to be right (SPEC-039 R8); a second
+    /// entry point "give me the subject text" is the second implementation this must not create. The one
     /// asked is the account of the snapshot of the transaction (<see cref="RecipientOf"/>) — none before
-    /// the channel attached it — and the surface is a page of the core, so the assembly of the values
-    /// decides whether the subject may name the account; a second entry point "give me the subject text"
-    /// is the second implementation this must not create.
+    /// the channel attached it — so from then on a wording that uses the masked identity slots names it.
     /// <para>
     /// A subject that cannot be worded is NOT fatal and does not end the transaction: the pages that
     /// show it lead into the channel, the showing of the subject is an addition to that, and E28
@@ -54,7 +52,6 @@ internal static class ConfirmationSubjectText
             transaction,
             RecipientOf(transaction),
             language,
-            MessageSurfaces.CorePage,
             cancellationToken);
 
         return promptContext is SubjectConfirmationPromptContext subject ? subject.PromptText : null;

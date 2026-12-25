@@ -122,7 +122,6 @@ internal sealed class OutcomeReceiptTextResolver : IOutcomeReceiptText
             recipientTimeZone,
             outcomeMoment,
             transaction,
-            address.Surface,
             _localizer,
             _logger);
     }

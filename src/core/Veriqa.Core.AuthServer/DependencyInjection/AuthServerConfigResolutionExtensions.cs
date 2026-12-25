@@ -136,8 +136,12 @@ public static class AuthServerConfigResolutionExtensions
     /// <param name="configuration">Application configuration.</param>
     private static void AddClientEntries(IServiceCollection services, IConfiguration configuration)
     {
-        // PostConfigure to normalize the Options before validation runs
-        services.AddSingleton<IPostConfigureOptions<OidcClientsOptions>, OidcClientsOptionsPostConfigure>();
+        // PostConfigure to normalize the Options before validation runs. Handed the configuration instance
+        // the section is bound from: it drops only the broken entries that section states.
+        services.AddSingleton<IPostConfigureOptions<OidcClientsOptions>>(
+            provider => new OidcClientsOptionsPostConfigure(
+                configuration,
+                provider.GetRequiredService<IOptions<ScopesClaimsOptions>>()));
 
         services
             .AddOptionsWithValidateOnStart<OidcClientsOptions>()
@@ -145,12 +149,12 @@ public static class AuthServerConfigResolutionExtensions
 
         services.AddSingleton<IValidateOptions<OidcClientsOptions>, OidcClientsOptionsValidator>();
 
-        // Catalog of the client entries the configuration binder could not build and therefore dropped
-        // from the effective set: the binder treats an element it cannot build as a failure of that
-        // element alone, so nothing downstream of the bind above can see the loss and an entry would
-        // vanish from the effective set without a single line in the log — with every setting it stated
-        // silently ceding to the level below it (SPEC-012 §10.3, CFG-210). The report that walks it is
-        // the common snapshot report of the configuration mechanism.
+        // Catalog of the broken client entries — the ones the configuration binder could not build, the
+        // ones losing a value of their text and the ones a per-entry rule drops: each leaves its client
+        // unavailable, and the binder in particular treats an element it cannot build as a failure of that
+        // element alone, so nothing downstream of the bind above can see the loss and the client would
+        // become unavailable without a single line in the log (SPEC-012 §10.3, CFG-210). The report that
+        // walks it is the common snapshot report of the configuration mechanism.
         //
         // The catalog is registered here rather than next to the other ones because it reads the RAW
         // section, and the section it must read is the one bound just above — the instance the integrator
@@ -158,7 +162,9 @@ public static class AuthServerConfigResolutionExtensions
         // instance is in hand is what keeps the two from drifting apart.
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IConfigSnapshotCatalog, OidcClientEntryBindingCatalog>(
-                _ => new OidcClientEntryBindingCatalog(configuration)));
+                provider => new OidcClientEntryBindingCatalog(
+                    configuration,
+                    provider.GetRequiredService<IOptions<ScopesClaimsOptions>>())));
 
         // The single guarded entry point to the clients snapshot: a failed reload of one client's entry
         // must not throw out of the per-transaction and per-request reads of its neighbours (CFG-210).

@@ -8,6 +8,11 @@ namespace Veriqa.Core.TransactionEngine.Store;
 /// Complex types (snapshots, collections) are stored as JSON strings.
 /// Not sealed: EF Core requires the ability to create proxy-derived classes.
 /// </summary>
+/// <remarks>
+/// The entity holds the stored form of the record: a string member outside
+/// <see cref="TransactionEntityMapper.OpenMembers"/> holds the stored text of a protected field
+/// (<see cref="TransactionFieldProtection"/>), protected or open depending on the setting it was written under.
+/// </remarks>
 internal class TransactionEntity
 {
     /// <summary>
@@ -209,4 +214,11 @@ internal class TransactionEntity
     /// Repeat human resolve from another browser (UTC), written once (SPEC-041 L93).
     /// </summary>
     public DateTimeOffset? HopRepeatResolvedAt { get; set; }
+
+    /// <summary>
+    /// Copies the entity member by member — every member is a string or a value, so the copy shares nothing
+    /// mutable with the original.
+    /// </summary>
+    /// <returns>The copy.</returns>
+    internal TransactionEntity Copy() => (TransactionEntity)MemberwiseClone();
 }

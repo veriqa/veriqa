@@ -29,8 +29,12 @@ public sealed class ChannelIdentitySnapshot
     /// </summary>
     private readonly string _channelType = null!;
     private readonly string _channelUserId = null!;
-    private readonly string _displayName = null!;
     private readonly string _adapterVersion = null!;
+
+    /// <summary>
+    /// Name accepted on assignment (see <see cref="DisplayName"/>).
+    /// </summary>
+    private readonly string? _displayName;
 
     /// <summary>
     /// Avatar accepted on assignment (see <see cref="AvatarUrl"/>).
@@ -81,13 +85,24 @@ public sealed class ChannelIdentitySnapshot
     }
 
     /// <summary>
-    /// Display name of the user in the channel.
+    /// Display name of the user in the channel (if available from the channel) — the source of the
+    /// <c>name</c> claim. Null — the channel gave no name: the core issues no <c>name</c>, and the claims
+    /// completion can ask the user for it.
     /// </summary>
+    /// <remarks>
+    /// An adapter that knows no name leaves the property unset: a stand-in such as the user identifier
+    /// would reach the relying party as the name of the user and keep the completion from asking for the
+    /// real one.
+    ///
+    /// An empty or white-space value is stored as null, so "no name" reads the same everywhere. The check
+    /// lives in the accessor for the same reason as the other checks of this type: every construction path
+    /// goes through it, deserialization included.
+    /// </remarks>
     [JsonPropertyName("display_name")]
-    public required string DisplayName
+    public string? DisplayName
     {
         get => _displayName;
-        init => _displayName = RequireValue(value, nameof(DisplayName));
+        init => _displayName = string.IsNullOrWhiteSpace(value) ? null : value;
     }
 
     /// <summary>
@@ -235,7 +250,7 @@ public sealed class ChannelIdentitySnapshot
     /// <c>required</c> is a contract of the C# compiler: it makes a caller state the property, but
     /// says nothing about a value that arrives already built. A snapshot deserialized from the
     /// transaction store or from an inbound payload carries whatever the JSON said, and an explicit
-    /// <c>"display_name": null</c> satisfies <c>required</c> — the property is present. The core
+    /// <c>"channel_user_id": null</c> satisfies <c>required</c> — the property is present. The core
     /// then consumes these values unconditionally (subject, mandatory claims), so a null surfaces
     /// far from its source, as a failure inside token issuance. The check lives in the accessor for
     /// the same reason the additional claims are frozen there: every construction path goes through

@@ -9,8 +9,8 @@ namespace Veriqa.Core.Configuration;
 /// <summary>
 /// Report on what a CONFIGURATION SNAPSHOT holds that the mechanism cannot use (SPEC-012 §4.1
 /// CFG-240, §8.2 CFG-152/CFG-154): a value outside the domain its setting declares, a value that
-/// cannot be read into the type of its setting at all, and a record that did not bind and is
-/// therefore absent from the effective configuration as a whole. All of them are
+/// cannot be read into the type of its setting at all, and a record that is absent from the effective
+/// configuration as a whole. All of them are
 /// properties of the configuration, not of a request — the resolution path drops such a value in
 /// silence, because a rejection repeated on every sign-in says nothing new after the first — so they
 /// are named here, once per snapshot: at start, and once per reload of a source that carries one.
@@ -44,6 +44,13 @@ namespace Veriqa.Core.Configuration;
 /// the start-time validation of the GLOBAL section, which is critical and lives in the validators of
 /// the options — this report walks the global section all the same, because a RELOAD that breaks it
 /// produces no start failure for an operator to read.
+/// </para>
+/// <para>
+/// At the APPLICATION level the record is the entry of an OIDC client, and an entry thrown out or absent
+/// from the effective configuration makes the CLIENT unavailable — the auth server refuses its requests
+/// as those of an unknown client until a snapshot fixes the entry (SPEC-002 §8.3). That consequence is
+/// fixed by the norm rather than computed from a state this walk cannot observe, so the lines of that
+/// level name it (<see cref="ReportUnavailableClient"/>), once per snapshot like every other line.
 /// </para>
 /// </summary>
 internal sealed class ConfigSnapshotDiagnosticsService : IHostedService, IDisposable
@@ -281,12 +288,13 @@ internal sealed class ConfigSnapshotDiagnosticsService : IHostedService, IDispos
                 // did not change says nothing new just because a neighbouring level's did.
                 var reported = _reported.ToHashSet();
                 var reportedUnreadable = _reportedUnreadable.ToHashSet();
+                var policies = PoliciesByKey();
 
                 // Published only after they are written, so a logger that fails leaves the next snapshot
                 // to report these facts again instead of swallowing them for good.
                 foreach (var finding in findings.Where(finding => !reported.Contains(finding)))
                 {
-                    ReportFinding(finding);
+                    ReportFinding(finding, policies);
                 }
 
                 foreach (var level in unreadable.Where(level => !reportedUnreadable.Contains(level)))
@@ -369,11 +377,25 @@ internal sealed class ConfigSnapshotDiagnosticsService : IHostedService, IDispos
     /// <summary>
     /// Reports one fact of the snapshot. The line names the fact, the setting and its level, the
     /// address in the configuration and the boundary or reason — and stops there: what the fact means
-    /// for a consumer is not something this walk can observe (<see cref="ConfigSnapshotFinding"/>).
+    /// for a consumer is not something this walk can observe (<see cref="ConfigSnapshotFinding"/>). The
+    /// one exception is a client entry of the application level that cannot be applied or is thrown out of
+    /// the effective configuration, whose consequence the norm fixes (<see cref="ReportUnavailableClient"/>).
     /// </summary>
     /// <param name="finding">Finding to report.</param>
-    private void ReportFinding(ConfigSnapshotFinding finding)
+    /// <param name="policies">Rejection policy by setting name.</param>
+    private void ReportFinding(
+        ConfigSnapshotFinding finding,
+        Dictionary<string, ConfigValueRejectionPolicy> policies)
     {
+        if (finding.Level is ConfigLevel.Application
+            && finding.RecordLabel is { } clientId
+            && (finding.Fact is ConfigSnapshotFact.RecordNotBound || RefusedValue(finding, policies)))
+        {
+            ReportUnavailableClient(finding, clientId);
+
+            return;
+        }
+
         if (finding.Fact == ConfigSnapshotFact.RecordNotBound)
         {
             ReportRecordNotBound(finding);
@@ -475,7 +497,8 @@ internal sealed class ConfigSnapshotDiagnosticsService : IHostedService, IDispos
     /// <summary>
     /// Reports one record missing from the effective configuration. A record the binder cannot build is
     /// dropped silently — the validation of the collection validates what it was given, and nothing
-    /// downstream sees the loss — so this line is the only place the fact can come from.
+    /// downstream sees the loss — so this line is the only place the fact can come from. A record of an
+    /// OIDC client that names its client is reported by <see cref="ReportUnavailableClient"/> instead.
     /// </summary>
     /// <param name="finding">Finding to report.</param>
     private void ReportRecordNotBound(ConfigSnapshotFinding finding)
@@ -483,9 +506,10 @@ internal sealed class ConfigSnapshotDiagnosticsService : IHostedService, IDispos
         if (finding.RecordLabel is { } labelled)
         {
             _logger.LogWarning(
-                "Configuration key {ConfigKey} — the record of {ConfigRecord} — did not bind and is ABSENT "
-                + "from the effective configuration of level {ConfigLevel}: every setting it states is "
-                + "resolved without it. Reason: {Reason}",
+                "Configuration key {ConfigKey} — the record of {ConfigRecord} — did not bind or broke a rule of "
+                + "its record and is ABSENT from the effective configuration of level {ConfigLevel}: every "
+                + "setting it states is resolved without it, or refused where the setting allows no other "
+                + "value. Reason: {Reason}",
                 finding.ConfigurationKey,
                 labelled,
                 finding.Level,
@@ -495,11 +519,69 @@ internal sealed class ConfigSnapshotDiagnosticsService : IHostedService, IDispos
         }
 
         _logger.LogWarning(
-            "Configuration key {ConfigKey} did not bind and is ABSENT from the effective configuration of "
-            + "level {ConfigLevel}: every setting it states is resolved without it. Reason: {Reason}",
+            "Configuration key {ConfigKey} did not bind or broke a rule of its record and is ABSENT from the "
+            + "effective configuration of level {ConfigLevel}: nothing it states applies. Reason: {Reason}",
             finding.ConfigurationKey,
             finding.Level,
             finding.Detail);
+    }
+
+    /// <summary>
+    /// Reports one OIDC client made unavailable by its entry (SPEC-002 §8.3, SPEC-012 CFG-246): the entry
+    /// cannot be applied (<see cref="ConfigSnapshotFact.RecordNotBound"/>), or it
+    /// states a value its setting refuses to be served the level below in place of (<see cref="RefusedValue"/>),
+    /// which throws the whole entry out (<see cref="DiscardedRecordsOf"/>). Every request of the client is
+    /// then refused as one of an unknown client until a snapshot fixes the entry — that, and not the
+    /// resolution of its settings from the level below, is what the operator has to know. Like any line of
+    /// this report, it names the value only where the fact has one, and never one that could not be read.
+    /// </summary>
+    /// <param name="finding">Finding to report.</param>
+    /// <param name="clientId">Client identifier — the label of the record.</param>
+    private void ReportUnavailableClient(ConfigSnapshotFinding finding, string clientId)
+    {
+        if (finding.Fact is ConfigSnapshotFact.RecordNotBound)
+        {
+            _logger.LogWarning(
+                "OIDC client {ClientId} is unavailable until its entry is fixed: configuration key {ConfigKey} "
+                + "is ABSENT from the effective configuration of level {ConfigLevel}, and every request of the "
+                + "client is refused as one of an unknown client. Reason: {Reason}",
+                clientId,
+                finding.ConfigurationKey,
+                finding.Level,
+                finding.Detail);
+
+            return;
+        }
+
+        if (finding.Fact is ConfigSnapshotFact.ValueUnreadable)
+        {
+            _logger.LogWarning(
+                "OIDC client {ClientId} is unavailable until its entry is fixed: configuration key {ConfigKey} "
+                + "states a value for setting {ConfigSetting} at level {ConfigLevel} that cannot be read into "
+                + "the type of the setting ({Reason}), and the setting allows no value of a level below in its "
+                + "place, so every request of the client is refused as one of an unknown client.{ConfigCorrectAt}",
+                clientId,
+                finding.ConfigurationKey,
+                finding.SettingKey,
+                finding.Level,
+                finding.Detail,
+                CorrectAtOf(finding));
+
+            return;
+        }
+
+        _logger.LogWarning(
+            "OIDC client {ClientId} is unavailable until its entry is fixed: configuration key {ConfigKey} states "
+            + "{ConfigValue} for setting {ConfigSetting} at level {ConfigLevel}, the setting admits {ConfigBoundary} "
+            + "and allows no value of a level below in its place, so every request of the client is refused as "
+            + "one of an unknown client.{ConfigCorrectAt}",
+            clientId,
+            finding.ConfigurationKey,
+            finding.Value,
+            finding.SettingKey,
+            finding.Level,
+            finding.Detail,
+            CorrectAtOf(finding));
     }
 
     /// <summary>
@@ -513,9 +595,9 @@ internal sealed class ConfigSnapshotDiagnosticsService : IHostedService, IDispos
     /// <param name="finding">Finding to report.</param>
     private void ReportSettingNotStated(ConfigSnapshotFinding finding) =>
         _logger.LogInformation(
-            "Setting {ConfigSetting} is declared at level {ConfigLevel}, whose snapshot is walked, and that level "
-            + "states no value for it anywhere under configuration section {ConfigSection}: the setting is "
-            + "resolved from the level below it, or from its default.",
+            "Setting {ConfigSetting} is declared at level {ConfigLevel}, whose snapshot is walked, and the "
+            + "effective configuration of that level states no value for it anywhere under configuration "
+            + "section {ConfigSection}: the setting is resolved from the level below it, or from its default.",
             finding.SettingKey,
             finding.Level,
             finding.ConfigurationKey);
@@ -571,6 +653,13 @@ internal sealed class ConfigSnapshotDiagnosticsService : IHostedService, IDispos
     /// effective configuration as a whole, so the settings STATED BESIDE the rejected one are resolved
     /// from the level below as well. Records of the same level that hold nothing inadmissible are not
     /// touched — which is the whole reason the unit is the record and not the level.
+    /// </para>
+    /// <para>
+    /// For a record of the APPLICATION level — the entry of an OIDC client — the resolution from the level
+    /// below is not what a user meets: the auth server reads this same set
+    /// (<see cref="ConfigSnapshotEffect.IsRecordDiscarded"/>) and refuses every request of the client until
+    /// a snapshot fixes the entry. The resolution without the record serves only a transaction the client
+    /// began before the snapshot threw its entry out.
     /// </para>
     /// </summary>
     /// <param name="findings">Findings of this walk.</param>

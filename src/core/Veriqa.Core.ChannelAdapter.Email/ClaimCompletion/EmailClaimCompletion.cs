@@ -377,6 +377,14 @@ internal sealed class EmailClaimCompletion : IClaimCompletionEmail
             var mailBudgetLeft = counts[0] < limits.PerTransaction && (subjectKey is null || counts[1] < limits.PerSubject);
             var now = _timeProvider.GetUtcNow();
 
+            // The wait is read off the counter the send path reserves against, and only while the send path
+            // has one: an interval switched off since the last mail leaves its counter in the store, but the
+            // next mail is no longer held by it. A counter gone with its window leaves nothing to wait.
+            var resendWait = EmailClaimMailCounter.OfResendInterval(
+                    IntervalCounterKind, transaction.Id, _options.CurrentValue.MailResendInterval) is { } intervalCounter
+                ? await _store.ReadMailWindowLeftAsync(intervalCounter.Key, cancellationToken)
+                : TimeSpan.Zero;
+
             // One mail carries the code and the link to one address; the two differ only when the list of
             // methods changed while the transaction was open, and then the code is read first.
             return new ClaimEmailState(
@@ -386,7 +394,8 @@ internal sealed class EmailClaimCompletion : IClaimCompletionEmail
                 record.Link is { } link ? ChannelIdentityMask.MaskEmail(link.Address) : null,
                 record.Link?.IsLive(now) is true,
                 mailBudgetLeft,
-                record.Code?.Address ?? record.Link?.Address);
+                record.Code?.Address ?? record.Link?.Address,
+                resendWait);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -482,17 +491,12 @@ internal sealed class EmailClaimCompletion : IClaimCompletionEmail
             // plus segment of the address (when it is used) and in the subject and the body (EM-021).
             if (inbound.TokenInLocalPart)
             {
-                // A literal addr-spec, not percent-encoded — see the direct mailto of the Push sign-in.
-                return $"mailto:{token}@{domain}"
-                    + $"?subject={Uri.EscapeDataString(subject)}"
-                    + $"&body={Uri.EscapeDataString(body)}";
+                return EmailMailto.Build($"{token}@{domain}", subject, body);
             }
 
             var recipient = EmailChannelAdapter.BuildPushRecipientAddress(inbound, token);
 
-            return $"mailto:{Uri.EscapeDataString(recipient)}"
-                + $"?subject={Uri.EscapeDataString($"{subject} {token}")}"
-                + $"&body={Uri.EscapeDataString($"{body}\n\n{token}")}";
+            return EmailMailto.Build(recipient, $"{subject} {token}", $"{body}\n\n{token}");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

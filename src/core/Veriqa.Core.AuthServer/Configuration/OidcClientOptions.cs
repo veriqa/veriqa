@@ -22,6 +22,27 @@ public sealed class OidcClientOptions
     public string? ClientSecret { get; set; }
 
     /// <summary>
+    /// Application type of the client — one of <c>OpenIddictConstants.ApplicationTypes</c>
+    /// (<c>native</c> or <c>web</c>, case-sensitive). Null or empty — the entry states no type, and
+    /// redirect URIs are compared exactly.
+    /// <para>
+    /// <c>native</c> is meant for an application installed on the user's device that signs in through the
+    /// system browser (RFC 8252). It opens one relaxation, applied by OpenIddict: a loopback redirect URI
+    /// registered WITHOUT a port (<c>http://127.0.0.1/cb</c>) matches a request with any port
+    /// (RFC 8252 §7.3), so the application may listen on whatever port the operating system hands it. The
+    /// default port of the scheme (<c>http://127.0.0.1:80/cb</c>) counts as no port. The rest of the URI is
+    /// still compared exactly, and so are a loopback URI registered with any other port and redirect URIs
+    /// of any other form.
+    /// </para>
+    /// <para>
+    /// A native client must be public: a secret shipped inside an installed application is not a secret
+    /// (RFC 8252 §8.4, §8.5). An entry stating <c>native</c> together with <see cref="ClientSecret"/>, like an
+    /// entry stating an unknown type, is refused, and its client is unavailable.
+    /// </para>
+    /// </summary>
+    public string? ApplicationType { get; set; }
+
+    /// <summary>
     /// Client display name.
     /// </summary>
     public string DisplayName { get; set; } = string.Empty;
@@ -48,7 +69,7 @@ public sealed class OidcClientOptions
     /// <para>
     /// A client stating it must be confidential: the grant proves the client by its secret alone, so a
     /// public client would let anyone holding the client identifier act as the application. The
-    /// requirement is a startup validation rule, not a silent downgrade.
+    /// requirement is a rule of the entry, not a silent downgrade.
     /// </para>
     /// <para>
     /// Such a client needs neither a redirect URI nor an OIDC scope — it never drives a browser — so
@@ -65,15 +86,33 @@ public sealed class OidcClientOptions
     /// <para>
     /// This is the integrator's permission, not the relying party's: nothing in a request widens what
     /// is disclosed. The claims are bounded by <see cref="AllowedScopes"/> of this same entry, and the
-    /// subject is the channel identity of the person who confirmed (SPEC-039 N54).
+    /// subject is the channel identity of the person who confirmed (SPEC-039 N96) — or, when the client
+    /// has subject pseudonyms enabled, the pseudonym this client receives at sign-in (SPEC-046 R1).
     /// </para>
     /// <para>
     /// The flag requires <see cref="AllowClientCredentials"/> — only a client credentials client
     /// creates the transaction the grant redeems — and <c>openid</c> in <see cref="AllowedScopes"/>,
-    /// without which no identity token can be issued. Either gap fails the start.
+    /// without which no identity token can be issued. Either gap refuses the entry, and its client is
+    /// unavailable.
     /// </para>
     /// </summary>
     public bool AllowConfirmationTokenGrant { get; set; }
+
+    /// <summary>
+    /// Allow the Device Authorization Grant (RFC 8628) for this client: a device without a browser of its
+    /// own — a TV, a console, a terminal — shows a QR code and a short code, the person signs in on a phone,
+    /// and the device receives the tokens by polling. Default: disabled.
+    /// <para>
+    /// The grant involves no redirect, so an entry stating it may leave <see cref="AllowedRedirectUris"/>
+    /// empty; <see cref="AllowedScopes"/> is still required. The flag does not close the authorization code
+    /// flow: an entry with both the flag and redirect URIs may use either.
+    /// </para>
+    /// <para>
+    /// A client installed on the device has nowhere to keep a secret and is usually public, but a
+    /// confidential client may hold the grant as well.
+    /// </para>
+    /// </summary>
+    public bool AllowDeviceAuthorization { get; set; }
 
     /// <summary>
     /// Allow this client to call the token introspection endpoint (RFC 7662). Default: disabled.
@@ -82,10 +121,22 @@ public sealed class OidcClientOptions
     /// not only of tokens issued to that caller: the issued tokens carry no audience, so OpenIddict has
     /// no authorized party to restrict the answer to. The permission is therefore meant only for the
     /// integrator's own confidential clients. A client stating it must have a secret — a public client
-    /// cannot authenticate to the endpoint — and a public entry stating it fails the start.
+    /// cannot authenticate to the endpoint — and a public entry stating it is refused, its client unavailable.
     /// </para>
     /// </summary>
     public bool AllowIntrospection { get; set; }
+
+    /// <summary>
+    /// Allow this client to call the token revocation endpoint (RFC 7009) — for example, to revoke its refresh
+    /// token when the user signs out. Default: disabled. The flag has effect only while the endpoint itself is
+    /// enabled (<see cref="OidcServerOptions.EnableRevocation"/>).
+    /// <para>
+    /// A public client may state it as well: RFC 7009 lets a public client revoke its own tokens without a
+    /// secret. OpenIddict accepts a refresh token only from the client it was issued to; an access token
+    /// issued without an audience it revokes for any permitted client that presents the token's value.
+    /// </para>
+    /// </summary>
+    public bool AllowRevocation { get; set; }
 
     /// <summary>
     /// Allow this client to delete the collected claims of a subject through
@@ -94,7 +145,7 @@ public sealed class OidcClientOptions
     /// The right is a deletion of personal data of any subject of the tenant the client belongs to, so it is
     /// granted to one client of the integrator explicitly, and the endpoint applies no rate limit of its own.
     /// The flag requires <see cref="AllowClientCredentials"/> — the endpoint accepts only a client credentials
-    /// token — and the gap fails the start.
+    /// token — and the gap refuses the entry, leaving its client unavailable.
     /// </para>
     /// </summary>
     public bool AllowCollectedClaimsDeletion { get; set; }
@@ -103,11 +154,12 @@ public sealed class OidcClientOptions
     /// Tenant this application belongs to. Null or blank — the entry states no tenant, and the
     /// transaction is created without one, which is what a self-hosted installation with a single
     /// tenant means. The shipped <see cref="Veriqa.Core.TransactionEngine.Services.IClientTenantResolver"/>
-    /// reads it once per request on three HTTP paths: the authorization endpoint stores it on the
-    /// transaction's OIDC context, the confirmation transaction endpoint on the transaction's request
-    /// context, and the form-post response resolves it again for branding, because the handler that
-    /// writes that page is given the HTTP context and not the transaction. Readers of a transaction
-    /// take it from the transaction, not from configuration.
+    /// reads it once per request on these HTTP paths: the sign-in (the authorization endpoint and the
+    /// device authorization) stores it on the transaction's OIDC context, the confirmation transaction
+    /// endpoint on the transaction's request context, and the token endpoint reads it at every exchange of
+    /// a code or a refresh token. The form-post response carrying a code takes it from the transaction; one
+    /// carrying an error, which never had a transaction, reads it again for branding. Readers of a
+    /// transaction take it from the transaction, not from configuration.
     /// <para>
     /// The field states a fact about a client and nothing more: it is not a tenant catalog and
     /// carries no isolation. Isolation is provided by <c>client_id</c>, which sits above the tenant,
@@ -173,7 +225,7 @@ public sealed class OidcClientOptions
     /// <c>ScopesClaims.ClaimLevel</c>). Null — the application raises nothing. The application may only
     /// RAISE the level the catalog row states: the levels are combined by seniority, so a lower value
     /// here changes nothing. A level above <c>IfAvailable</c> on a claim without a completion path
-    /// fails the start (SPEC-041 L92).
+    /// refuses the entry, and its client is unavailable (SPEC-041 L92).
     /// </summary>
     public IReadOnlyDictionary<string, ClaimRequirementLevel>? ClaimLevels { get; set; }
 
@@ -241,8 +293,8 @@ public sealed class OidcClientOptions
     /// the quirk keys it holds and unions them with <see cref="CompatibilityQuirks"/>, so a profile is
     /// a shorthand and not a second mechanism: the resulting keys pass the same validation, the same
     /// deployment gate and the same protective ceiling as keys written out by hand. Null or blank —
-    /// no profile; an unknown name fails the start with the list of allowed names, exactly as an
-    /// unknown quirk key does.
+    /// no profile; an unknown name refuses the entry with the list of allowed names, exactly as an
+    /// unknown quirk key does, and the client is unavailable.
     /// </summary>
     public string? CompatibilityProfile { get; set; }
 

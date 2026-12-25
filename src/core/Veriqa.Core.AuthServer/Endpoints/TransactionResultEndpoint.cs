@@ -61,7 +61,8 @@ public static class TransactionResultEndpoint
         var builder = endpoints.MapGet(RoutePath, HandleResultAsync)
             .RequireAuthorization(policy =>
                 policy.AddAuthenticationSchemes(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)
-                      .RequireAuthenticatedUser());
+                      .RequireAuthenticatedUser())
+            .WithMetadata(new ServerApiTransportMetadata());
 
         if (!string.IsNullOrEmpty(rateLimitPolicyName))
         {

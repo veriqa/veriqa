@@ -4,6 +4,7 @@
 using Veriqa.Core.AuthServer.UI.Services;
 using Veriqa.Core.ChannelAdapter.Abstractions;
 using Veriqa.Core.ChannelAdapter.MultiTenancy;
+using Veriqa.Core.ChannelAdapter.UI;
 using Veriqa.Core.TransactionEngine.Domain;
 using Veriqa.Core.TransactionEngine.Services;
 
@@ -200,11 +201,9 @@ internal sealed class HopPresentationCheck
         // Resolved over the ownership context of the transaction, per act: hop turned off for the channel
         // at any level that owns the transaction closes the way in, even for a token already issued. A
         // channel whose link carries no transaction is not closed by the switch — its QR code was issued
-        // with the switch unread, and the same answer admits it here.
-        var channelMode = await _channelModes.ResolveAsync(
-            TransactionResolutionContext.For(transaction),
-            adapter,
-            cancellationToken);
+        // with the switch unread, and the same answer admits it here. Neither is a sign-in started by a
+        // device.
+        var channelMode = await _channelModes.ResolveForPresentationAsync(transaction, adapter, cancellationToken);
 
         return channelMode.IsEnabled
             ? new HopPresentationOutcome(Refusal: null, token, transaction, adapter, channelMode)
@@ -232,13 +231,16 @@ internal sealed class HopPresentationCheck
         }
 
         // Resolved over the ownership context of the transaction, per act, like the switch of one channel:
-        // a mode that stopped applying closes the way in, even for a token already issued.
-        var unifiedMode = await _unifiedMode.ResolveAsync(
-            TransactionResolutionContext.For(transaction),
-            channelSet,
-            cancellationToken);
+        // a mode that stopped applying closes the way in, even for a token already issued. The sign-in of a
+        // device is let in without it: the QR mode lays out the codes of a sign-in window, and such a
+        // sign-in has none — its unified token is issued by the verification address (RFC 8628 §3.3).
+        var applies = CoreQuestionPage.IsDeviceSignIn(transaction)
+            || await _unifiedMode.ResolveAsync(
+                TransactionResolutionContext.For(transaction),
+                channelSet,
+                cancellationToken) is not null;
 
-        return unifiedMode is null
+        return !applies
             ? Refused(HopRefusal.UnifiedModeInactive, token, transaction)
             : new HopPresentationOutcome(Refusal: null, token, transaction, Adapter: null, ChannelMode: null)
             {

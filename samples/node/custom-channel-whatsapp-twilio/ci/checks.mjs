@@ -756,7 +756,7 @@ class OwnChecks {
       if (identity.phone_number !== this.user) {
         throw new CheckFailed(`identity.phone_number is ${JSON.stringify(identity.phone_number)}, not the number of the sender`);
       }
-      const expectedName = withName ? parameters.ProfileName : this.user;
+      const expectedName = withName ? parameters.ProfileName : null;
       if (identity.display_name !== expectedName) {
         throw new CheckFailed(`the message ${withName ? "with" : "without"} a profile name gave the display name ${JSON.stringify(identity.display_name)}, not ${JSON.stringify(expectedName)}`);
       }

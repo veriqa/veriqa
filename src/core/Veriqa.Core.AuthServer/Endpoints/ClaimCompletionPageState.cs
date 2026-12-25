@@ -72,6 +72,19 @@ internal sealed record ClaimCompletionPageState
     public IReadOnlyList<KeyValuePair<string, string>>? CancelRightFields { get; init; }
 
     /// <summary>
+    /// Root-relative address a waiting page reloads through — by its script and by its "Check again" link;
+    /// null — the callback of the sign-in. A sign-in started by a device has no callback, and its phone page
+    /// waits at the address of the question page of the core.
+    /// </summary>
+    public string? ReloadPath { get; init; }
+
+    /// <summary>
+    /// Root-relative route "Cancel sign-in" of a waiting page posts to; null — the cancellation of the
+    /// callback.
+    /// </summary>
+    public string? CancelPath { get; init; }
+
+    /// <summary>
     /// Name of the channel the phone number is asked in, shown while the page waits on the phone step;
     /// null on every other state.
     /// </summary>

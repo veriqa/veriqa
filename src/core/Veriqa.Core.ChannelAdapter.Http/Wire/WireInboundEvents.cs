@@ -177,9 +177,9 @@ internal sealed class WireIdentity
     public required string ChannelUserId { get; init; }
 
     /// <summary>
-    /// Display name of the user.
+    /// Display name of the user; <c>null</c> — the channel gave none.
     /// </summary>
-    public required string DisplayName { get; init; }
+    public string? DisplayName { get; init; }
 
     /// <summary>
     /// Whether the source is a bot.
@@ -187,8 +187,8 @@ internal sealed class WireIdentity
     public required bool IsBot { get; init; }
 
     /// <summary>
-    /// Delivery address when it differs from the identifier (SPEC-043 C41). Part of the wire, read and
-    /// not carried further: as shipped today, the identity snapshot of the channel contract has no
+    /// Delivery address when it differs from the identifier (SPEC-042 C39). Part of the wire, read and
+    /// not carried further: as shipped today, the inbound result of the channel contract has no
     /// field for a delivery address, so an outbound call addresses the identifier, and the account a
     /// prompt states (C34) always has <c>null</c> here.
     /// </summary>

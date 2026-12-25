@@ -8,7 +8,7 @@
 # ── Stage 1: Restore inputs ────────────────────────────────────────────────────
 # The restore layer needs every MSBuild input of the project graph; the set is derived from the build
 # context, as in build/docker/Dockerfile: copy it whole, then keep only the restore inputs.
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS restore-inputs
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS restore-inputs
 
 WORKDIR /src
 
@@ -23,7 +23,7 @@ RUN find . -type f \
     && find . -type d -empty -delete
 
 # ── Stage 2: Build ─────────────────────────────────────────────────────────────
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 
 WORKDIR /src
 

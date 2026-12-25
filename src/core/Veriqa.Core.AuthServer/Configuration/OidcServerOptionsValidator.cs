@@ -1,13 +1,16 @@
 // Copyright (c) Dmitrii Erusov
 // SPDX-License-Identifier: MPL-2.0
 
+using System.Net;
+
 using Microsoft.Extensions.Options;
 
 namespace Veriqa.Core.AuthServer.Configuration;
 
 /// <summary>
 /// OIDC server options validator.
-/// Checks that time intervals are correct, the Issuer URI format is valid, and certificate Base64 is valid.
+/// Checks that time intervals are correct, the Issuer URI format is valid, certificate Base64 is valid, and
+/// that the trusted back-channel networks are networks and come with an https Issuer.
 /// </summary>
 public sealed class OidcServerOptionsValidator : IValidateOptions<OidcServerOptions>
 {
@@ -20,6 +23,17 @@ public sealed class OidcServerOptionsValidator : IValidateOptions<OidcServerOpti
     /// Longest prune interval, in whole seconds, the timer of the prune pass can wait (about 49.7 days).
     /// </summary>
     private const int MaxTokenPruneIntervalSeconds = (int)(MaxTimerDelayMilliseconds / TimeSpan.MillisecondsPerSecond);
+
+    /// <summary>
+    /// Configuration address of the Issuer, as the messages name it.
+    /// </summary>
+    private const string IssuerAddress = OidcServerOptions.SectionName + ":" + nameof(OidcServerOptions.Issuer);
+
+    /// <summary>
+    /// Configuration address of the trusted back-channel networks, as the messages name it.
+    /// </summary>
+    private const string TrustedBackchannelNetworksAddress =
+        OidcServerOptions.SectionName + ":" + nameof(OidcServerOptions.TrustedBackchannelNetworks);
 
     /// <summary>
     /// Validates the OIDC server options.
@@ -72,6 +86,8 @@ public sealed class OidcServerOptionsValidator : IValidateOptions<OidcServerOpti
                 + "Specify a correct URI (for example, https://auth.example.com) or leave it empty for auto-detection.");
         }
 
+        ValidateTrustedBackchannelNetworks(options, failures);
+
         // Fail-fast validation of the signing certificate Base64: a configuration error is diagnosed
         // at application startup rather than at runtime on the first token request (FormatException).
         if (!string.IsNullOrEmpty(options.SigningCertificateBase64)
@@ -97,6 +113,48 @@ public sealed class OidcServerOptionsValidator : IValidateOptions<OidcServerOpti
         }
 
         return ValidateOptionsResult.Success;
+    }
+
+    /// <summary>
+    /// Validates the trusted back-channel networks (SPEC-002 §12.1). Nothing is checked while the list is
+    /// empty: the mode is off and the transport stays HTTPS-only. Otherwise every entry has to be a network
+    /// in CIDR notation — the registration skips an entry it cannot parse, so the start is stopped here,
+    /// with the value and the address — and the Issuer has to be an absolute https URL: discovery states
+    /// the browser endpoint from it, and the browser endpoints accept HTTPS only.
+    /// </summary>
+    /// <param name="options">Options instance to validate.</param>
+    /// <param name="failures">Collected failures.</param>
+    private static void ValidateTrustedBackchannelNetworks(OidcServerOptions options, List<string> failures)
+    {
+        if (options.TrustedBackchannelNetworks.Count is 0)
+        {
+            return;
+        }
+
+        foreach (var network in options.TrustedBackchannelNetworks)
+        {
+            if (!IPNetwork.TryParse(network, out _))
+            {
+                failures.Add(
+                    $"{TrustedBackchannelNetworksAddress} contains '{network}', which is not a network in CIDR "
+                    + "notation. Specify a network address with a prefix length (for example, 172.30.0.0/24 or fd00::/8).");
+            }
+        }
+
+        if (string.IsNullOrEmpty(options.Issuer))
+        {
+            failures.Add(
+                $"{TrustedBackchannelNetworksAddress} is set, so {IssuerAddress} must be set as well: discovery "
+                + "states the issuer and the authorization endpoint from it. Specify the public https URL of the "
+                + "server (for example, https://auth.example.com) or clear the list of networks.");
+        }
+        else if (Uri.TryCreate(options.Issuer, UriKind.Absolute, out var issuer)
+                 && !string.Equals(issuer.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        {
+            failures.Add(
+                $"{IssuerAddress} '{options.Issuer}' must be an https URL while {TrustedBackchannelNetworksAddress} "
+                + "is set: the authorization endpoint discovery states from it accepts HTTPS only.");
+        }
     }
 
     /// <summary>

@@ -51,9 +51,9 @@ public sealed class ChannelIdentity
     public required bool IsBot { get; set; }
 
     /// <summary>
-    /// The user's display name in the channel.
+    /// The user's display name in the channel (if available from the channel).
     /// </summary>
-    public required string DisplayName { get; set; }
+    public string? DisplayName { get; set; }
 
     /// <summary>
     /// The user's first name (if available from the channel).

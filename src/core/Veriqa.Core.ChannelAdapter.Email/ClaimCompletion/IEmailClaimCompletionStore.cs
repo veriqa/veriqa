@@ -46,6 +46,14 @@ internal interface IEmailClaimCompletionStore
     Task<IReadOnlyList<int>> ReadMailCountsAsync(IReadOnlyList<string> keys, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Reads what is left of the current window of a counter.
+    /// </summary>
+    /// <param name="key">Key of the counter.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The time left; zero for a counter with no window.</returns>
+    Task<TimeSpan> ReadMailWindowLeftAsync(string key, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Makes a code the live one of a transaction; the code before it is no longer accepted.
     /// </summary>
     /// <param name="transactionId">Transaction.</param>

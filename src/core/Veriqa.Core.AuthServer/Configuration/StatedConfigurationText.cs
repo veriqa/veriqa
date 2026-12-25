@@ -9,8 +9,9 @@ namespace Veriqa.Core.AuthServer.Configuration;
 
 /// <summary>
 /// Checks of a value as the deployment STATED it in the configuration text (SPEC-012 §8.2) — the ones
-/// the startup validators share for what the binder drops or converts into something the text did not
-/// say: a value that names no member of a closed set, and a value that is not an integer.
+/// the startup validators and the rules of a client entry share for what the binder drops or converts
+/// into something the text did not say: a value that names no member of a closed set, a value that is
+/// not an integer, and a list written as an empty array.
 /// </summary>
 internal static class StatedConfigurationText
 {
@@ -56,4 +57,18 @@ internal static class StatedConfigurationText
 
         return $"{address} is '{stated}', which is not an integer.";
     }
+
+    /// <summary>
+    /// Whether a record states a member that holds neither a value nor children — a list written as an
+    /// empty array. The configuration keeps such an array as a key WITHOUT a value, which a read of the
+    /// address takes for "states nothing", so the member is looked for among the children of the record.
+    /// </summary>
+    /// <param name="record">Section of the record.</param>
+    /// <param name="member">Name of the member.</param>
+    /// <returns><c>true</c> when the member is written empty.</returns>
+    public static bool StatesEmptyList(IConfigurationSection record, string member) =>
+        record.GetChildren().Any(child =>
+            string.Equals(child.Key, member, StringComparison.OrdinalIgnoreCase)
+            && child.Value is null
+            && !child.GetChildren().Any());
 }

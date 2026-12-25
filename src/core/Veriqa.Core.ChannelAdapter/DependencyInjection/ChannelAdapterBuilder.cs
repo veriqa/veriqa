@@ -197,8 +197,11 @@ public sealed class ChannelAdapterBuilder
     /// Registers a channel adapter (public SPI) — the single registration path, taken by the channels
     /// shipped with the product and by a third-party one alike.
     /// The adapter is registered as a singleton <see cref="IChannelAdapter"/> implementation, so it
-    /// shows up in every core consumer of <c>IEnumerable&lt;IChannelAdapter&gt;</c> (sign-in window,
-    /// webhook pipeline).
+    /// reaches every core consumer of <c>IEnumerable&lt;IChannelAdapter&gt;</c> (webhook pipeline,
+    /// sign-in window). The sign-in window offers only the channels available to the tenant — by default
+    /// those declared enabled at core level — so a third-party channel also needs a
+    /// <see cref="CoreChannelDeclaration"/> registered next to this call; the shipped channels register
+    /// theirs themselves.
     /// </summary>
     /// <typeparam name="TAdapter">Adapter type implementing <see cref="IChannelAdapter"/>.</typeparam>
     /// <param name="channelType">

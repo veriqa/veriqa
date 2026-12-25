@@ -6,6 +6,8 @@ Veriqa.Core.ChannelAdapter.Email.Abstractions.IEmailOutboundSender
 Veriqa.Core.ChannelAdapter.Email.Abstractions.IEmailOutboundSender.SendLoginEmailAsync(Veriqa.Core.ChannelAdapter.Email.Domain.EmailLoginMessage! message, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Veriqa.Core.ChannelAdapter.Email.Domain.EmailSendResult!>!
 Veriqa.Core.ChannelAdapter.Email.Abstractions.IEmailOutboundSender.SendClaimCompletionEmailAsync(Veriqa.Core.ChannelAdapter.Email.Domain.EmailClaimCompletionMessage! message, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Veriqa.Core.ChannelAdapter.Email.Domain.EmailSendResult!>!
 Veriqa.Core.ChannelAdapter.Email.Abstractions.IEmailOutboundSender.SupportsClaimCompletionEmail.get -> bool
+Veriqa.Core.ChannelAdapter.Email.Abstractions.IEmailOutboundSender.SendPostLoginEmailAsync(Veriqa.Core.ChannelAdapter.Email.Domain.EmailPostLoginMessage! message, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Veriqa.Core.ChannelAdapter.Email.Domain.EmailSendResult!>!
+Veriqa.Core.ChannelAdapter.Email.Abstractions.IEmailOutboundSender.SupportsPostLoginEmail.get -> bool
 Veriqa.Core.ChannelAdapter.Email.Configuration.EmailConfigKeys
 Veriqa.Core.ChannelAdapter.Email.Configuration.EmailImapOAuthOptions
 Veriqa.Core.ChannelAdapter.Email.Configuration.EmailImapOAuthOptions.EmailImapOAuthOptions() -> void
@@ -220,6 +222,15 @@ Veriqa.Core.ChannelAdapter.Email.Domain.InboundEmailMessage.Subject.init -> void
 Veriqa.Core.ChannelAdapter.Email.Domain.InboundEmailMessage.ToAddress.get -> string!
 Veriqa.Core.ChannelAdapter.Email.Domain.InboundEmailMessage.ToAddress.init -> void
 Veriqa.Core.ChannelAdapter.Email.EmailAuthEndpoints
+Veriqa.Core.ChannelAdapter.Email.Enums.EmailClaimSource
+Veriqa.Core.ChannelAdapter.Email.Enums.EmailClaimSource.Email = 1 -> Veriqa.Core.ChannelAdapter.Email.Enums.EmailClaimSource
+Veriqa.Core.ChannelAdapter.Email.Enums.EmailClaimSource.LocalPart = 2 -> Veriqa.Core.ChannelAdapter.Email.Enums.EmailClaimSource
+Veriqa.Core.ChannelAdapter.Email.Enums.EmailClaimSource.None = 0 -> Veriqa.Core.ChannelAdapter.Email.Enums.EmailClaimSource
+Veriqa.Core.ChannelAdapter.Email.Enums.EmailClaimSource.SenderName = 3 -> Veriqa.Core.ChannelAdapter.Email.Enums.EmailClaimSource
+Veriqa.Core.ChannelAdapter.Email.Enums.EmailLinkTabContinuation
+Veriqa.Core.ChannelAdapter.Email.Enums.EmailLinkTabContinuation.Always = 2 -> Veriqa.Core.ChannelAdapter.Email.Enums.EmailLinkTabContinuation
+Veriqa.Core.ChannelAdapter.Email.Enums.EmailLinkTabContinuation.Never = 0 -> Veriqa.Core.ChannelAdapter.Email.Enums.EmailLinkTabContinuation
+Veriqa.Core.ChannelAdapter.Email.Enums.EmailLinkTabContinuation.WebClients = 1 -> Veriqa.Core.ChannelAdapter.Email.Enums.EmailLinkTabContinuation
 Veriqa.Core.ChannelAdapter.Email.Enums.EmailImapAuthMode
 Veriqa.Core.ChannelAdapter.Email.Enums.EmailImapAuthMode.OAuth2 = 1 -> Veriqa.Core.ChannelAdapter.Email.Enums.EmailImapAuthMode
 Veriqa.Core.ChannelAdapter.Email.Enums.EmailImapAuthMode.Password = 0 -> Veriqa.Core.ChannelAdapter.Email.Enums.EmailImapAuthMode
@@ -369,3 +380,17 @@ Veriqa.Core.ChannelAdapter.Email.Domain.EmailClaimCompletionMessage.TransactionT
 Veriqa.Core.ChannelAdapter.Email.Domain.EmailClaimCompletionMessage.TransactionType.init -> void
 Veriqa.Core.ChannelAdapter.Email.Domain.EmailClaimCompletionMessage.ActionType.get -> string?
 Veriqa.Core.ChannelAdapter.Email.Domain.EmailClaimCompletionMessage.ActionType.init -> void
+Veriqa.Core.ChannelAdapter.Email.Domain.EmailPostLoginMessage
+Veriqa.Core.ChannelAdapter.Email.Domain.EmailPostLoginMessage.<Clone>$() -> Veriqa.Core.ChannelAdapter.Email.Domain.EmailPostLoginMessage!
+Veriqa.Core.ChannelAdapter.Email.Domain.EmailPostLoginMessage.Body.get -> Veriqa.Core.ChannelAdapter.Email.Templates.EmailBodyContent!
+Veriqa.Core.ChannelAdapter.Email.Domain.EmailPostLoginMessage.Body.init -> void
+Veriqa.Core.ChannelAdapter.Email.Domain.EmailPostLoginMessage.Deconstruct(out string! ToAddress, out Veriqa.Core.ChannelAdapter.Email.Templates.EmailBodyContent! Body) -> void
+Veriqa.Core.ChannelAdapter.Email.Domain.EmailPostLoginMessage.EmailPostLoginMessage(string! ToAddress, Veriqa.Core.ChannelAdapter.Email.Templates.EmailBodyContent! Body) -> void
+Veriqa.Core.ChannelAdapter.Email.Domain.EmailPostLoginMessage.Equals(Veriqa.Core.ChannelAdapter.Email.Domain.EmailPostLoginMessage? other) -> bool
+Veriqa.Core.ChannelAdapter.Email.Domain.EmailPostLoginMessage.ToAddress.get -> string!
+Veriqa.Core.ChannelAdapter.Email.Domain.EmailPostLoginMessage.ToAddress.init -> void
+override Veriqa.Core.ChannelAdapter.Email.Domain.EmailPostLoginMessage.Equals(object? obj) -> bool
+override Veriqa.Core.ChannelAdapter.Email.Domain.EmailPostLoginMessage.GetHashCode() -> int
+override Veriqa.Core.ChannelAdapter.Email.Domain.EmailPostLoginMessage.ToString() -> string!
+static Veriqa.Core.ChannelAdapter.Email.Domain.EmailPostLoginMessage.operator !=(Veriqa.Core.ChannelAdapter.Email.Domain.EmailPostLoginMessage? left, Veriqa.Core.ChannelAdapter.Email.Domain.EmailPostLoginMessage? right) -> bool
+static Veriqa.Core.ChannelAdapter.Email.Domain.EmailPostLoginMessage.operator ==(Veriqa.Core.ChannelAdapter.Email.Domain.EmailPostLoginMessage? left, Veriqa.Core.ChannelAdapter.Email.Domain.EmailPostLoginMessage? right) -> bool

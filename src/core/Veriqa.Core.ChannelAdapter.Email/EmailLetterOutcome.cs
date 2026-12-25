@@ -36,6 +36,14 @@ internal abstract record EmailLetterOutcome
     internal sealed record SignInContinued : EmailLetterOutcome;
 
     /// <summary>
+    /// The letter attached the mailbox to the sign-in or confirmed it, is spent, and the tab of its link goes
+    /// on with the sign-in itself — it is the browser the sign-in was started in (SPEC-016 EM-218): the
+    /// callback decides the rest, as it does for the sign-in window, which stays where it is.
+    /// </summary>
+    /// <param name="CallbackLocation">The callback of the sign-in, path base included.</param>
+    internal sealed record ContinuedInLinkTab(string CallbackLocation) : EmailLetterOutcome;
+
+    /// <summary>
     /// The letter completed the sign-in and is spent.
     /// </summary>
     /// <param name="ReceiptText">The receipt of the outcome, resolved and localized by the core.</param>
@@ -61,9 +69,10 @@ internal abstract record EmailLetterOutcome
     internal sealed record ContinueOnStartDevice : EmailLetterOutcome;
 
     /// <summary>
-    /// The confirmation is handed over to the core page that asks its subject, with the answer bound to this
-    /// browser, which holds the mark the page asks for.
+    /// The transaction is handed over to the core page that asks its question — a confirmation, or a sign-in
+    /// started by a device, which has no sign-in window. The answer is bound to this browser, which holds the
+    /// mark the page asks for; a sign-in already past its question goes on there with its missing claims.
     /// </summary>
-    /// <param name="TransactionId">The confirmation transaction.</param>
+    /// <param name="TransactionId">The transaction.</param>
     internal sealed record HandedOverToQuestion(TransactionId TransactionId) : EmailLetterOutcome;
 }

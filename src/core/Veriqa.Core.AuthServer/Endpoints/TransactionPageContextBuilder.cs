@@ -12,6 +12,7 @@ using Veriqa.Core.AuthServer.Infrastructure;
 using Veriqa.Core.AuthServer.InitiatorContext;
 using Veriqa.Core.AuthServer.UI;
 using Veriqa.Core.AuthServer.UI.Services;
+using Veriqa.Core.ChannelAdapter.Abstractions;
 using Veriqa.Core.ChannelAdapter.Domain;
 using Veriqa.Core.ChannelAdapter.MultiTenancy;
 using Veriqa.Core.ChannelAdapter.Pipeline;
@@ -281,27 +282,29 @@ internal sealed class TransactionPageContextBuilder
     /// The page of the core that asks the confirming question of a transaction (SPEC-039 E29), for a page
     /// that follows the transaction without taking part in it: the entry page of a confirmation, its
     /// scanner page and the launch page of the hop once a transition into the channel began (SPEC-025 HOP-186).
+    /// A sign-in started by a device has no browser whose callback would ask, so its phone pages lead to the
+    /// same question (<see cref="CoreQuestionPage"/>).
     /// </summary>
     /// <param name="transaction">The transaction of the page.</param>
     /// <returns>
-    /// The root-relative address of the question; null — the transaction is not a confirmation, and no
-    /// page of the core asks about it.
+    /// The root-relative address of the question; null — the question is asked on the callback of the browser
+    /// that started the sign-in, and no page the phone could go to asks it.
     /// </returns>
     public static string? ConfirmationQuestionUrl(Transaction transaction)
     {
         ArgumentNullException.ThrowIfNull(transaction);
 
-        return IsConfirmation(transaction)
+        return CoreQuestionPage.Asks(transaction)
             ? ConfirmationQuestionUrl(SessionIdMapper.ToSessionId(transaction.Id))
             : null;
     }
 
     /// <summary>
-    /// The address of the question of a confirmation by its session identifier. It is stated from the
+    /// The address of the question page by the session identifier of its transaction. It is stated from the
     /// constants of the routes rather than taken out of a status message — so both delivery paths of that
     /// status lead to the same page. Root-relative: the path base is applied by the page.
     /// </summary>
-    /// <param name="sessionId">External session identifier of the confirmation transaction.</param>
+    /// <param name="sessionId">External session identifier of the transaction.</param>
     /// <returns>The root-relative address of the question.</returns>
     private static string ConfirmationQuestionUrl(string sessionId) =>
         $"{OidcEndpoints.TransactionConfirmPage}"
@@ -408,7 +411,7 @@ internal sealed class TransactionPageContextBuilder
         var sessionId = SessionIdMapper.ToSessionId(transaction.Id);
         var outcome = IsConfirmation(transaction)
             ? await ConfirmationOutcomeAsync(transaction, sessionId, language, cancellationToken)
-            : SignInScannerOutcome(SignInScannerOutcomeLines(texts, language));
+            : SignInScannerOutcome(transaction, SignInScannerOutcomeLines(texts, language));
 
         return new AuthPageRenderContext
         {
@@ -458,7 +461,8 @@ internal sealed class TransactionPageContextBuilder
             RememberChannelCheckbox = pageSettings.RememberChannelCheckbox,
             // No callback URL and no navigation: a confirmation is finalized on the server, and the
             // callback of the sign-in path would end it as a stale session instead; a sign-in is
-            // finished by the callback of the browser that started it, not by this one (HOP-008).
+            // finished by the callback of the browser that started it, not by this one (HOP-008), and one
+            // started by a device is finished by the polling of that device.
             CallbackUrl = null,
             NavigatesAway = false,
             ConfirmationQuestionUrl = outcome.ConfirmationQuestionUrl,
@@ -483,7 +487,14 @@ internal sealed class TransactionPageContextBuilder
             SendsChannelLaunchedSignal = scanner.SendsChannelLaunchedSignal,
             CollectsHopFingerprint = scanner.CollectsFingerprint,
             HopLaunchTarget = scanner.LaunchTarget,
-            TransactionType = transaction.Type
+            TransactionType = transaction.Type,
+            // The login_hint fills the address field of the Email form of the page the relying party opened, as
+            // it does in the sign-in window; a trusted one lets the page send the form by itself. The scanner page
+            // is shown to whoever scans the code, and a hint is the address of the person the relying party named.
+            EmailLoginHint = scanner.IsScannerPage
+                ? null
+                : EmailLoginHintAddress.Of(httpContext.RequestServices.GetServices<IChannelAdapter>(), transaction),
+            LoginHintTrusted = transaction.IsLoginHintTrusted()
         };
     }
 
@@ -584,7 +595,7 @@ internal sealed class TransactionPageContextBuilder
                 // The channel is named only once one has taken part: before the user enters one, this
                 // page's receipt narrows by no channel, exactly as any unnamed axis does.
                 transaction.ChannelIdentitySnapshot?.ChannelType,
-                transaction.InitiatorContextSnapshot?.DeviceType),
+                CoreQuestionPage.ReturnDeviceType(transaction)),
             language,
             // The zone the transaction states, beside the language of the page: the pair by which this
             // recipient reads a moment (TPL-016).
@@ -609,14 +620,16 @@ internal sealed class TransactionPageContextBuilder
     }
 
     /// <summary>
-    /// The outcome part of the scanner page of a sign-in: no destination and no subject, and the lines of
-    /// the scanner.
+    /// The outcome part of the scanner page of a sign-in: no subject, the lines of the scanner, and a
+    /// destination only for a sign-in started by a device — the question of a browser sign-in is asked in the
+    /// browser that started it.
     /// </summary>
+    /// <param name="transaction">The sign-in transaction.</param>
     /// <param name="lines">The lines of the scanner of a sign-in.</param>
     /// <returns>The outcome part of the context.</returns>
-    private static PageOutcome SignInScannerOutcome(TransactionOutcomeLines lines) =>
+    private static PageOutcome SignInScannerOutcome(Transaction transaction, TransactionOutcomeLines lines) =>
         new(
-            ConfirmationQuestionUrl: null,
+            ConfirmationQuestionUrl: ConfirmationQuestionUrl(transaction),
             SubjectText: null,
             Confirmed: lines.Confirmed,
             Expired: lines.Expired,

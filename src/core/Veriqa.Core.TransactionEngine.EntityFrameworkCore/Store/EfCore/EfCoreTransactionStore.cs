@@ -85,6 +85,16 @@ internal sealed class EfCoreTransactionStore : ITransactionStore
     private readonly IDbContextFactory<TransactionDbContext> _contextFactory;
 
     /// <summary>
+    /// Mapper between the transaction and the stored form of its row.
+    /// </summary>
+    private readonly TransactionEntityMapper _mapper;
+
+    /// <summary>
+    /// The fingerprint of the sign-in subject scope the fingerprint column holds.
+    /// </summary>
+    private readonly SignInScopeIndexFingerprint _scopeFingerprint;
+
+    /// <summary>
     /// Logger for diagnosing store operations.
     /// </summary>
     private readonly ILogger<EfCoreTransactionStore> _logger;
@@ -93,12 +103,18 @@ internal sealed class EfCoreTransactionStore : ITransactionStore
     /// Creates an instance of the EF Core transaction store.
     /// </summary>
     /// <param name="contextFactory">DbContext factory.</param>
+    /// <param name="mapper">Mapper between the transaction and the stored form of its row.</param>
+    /// <param name="scopeFingerprint">The fingerprint of the sign-in subject scope the fingerprint column holds.</param>
     /// <param name="logger">Logger.</param>
     public EfCoreTransactionStore(
         IDbContextFactory<TransactionDbContext> contextFactory,
+        TransactionEntityMapper mapper,
+        SignInScopeIndexFingerprint scopeFingerprint,
         ILogger<EfCoreTransactionStore> logger)
     {
         _contextFactory = contextFactory;
+        _mapper = mapper;
+        _scopeFingerprint = scopeFingerprint;
         _logger = logger;
     }
 
@@ -120,7 +136,7 @@ internal sealed class EfCoreTransactionStore : ITransactionStore
 
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
 
-        var entity = TransactionEntityMapper.ToEntity(transaction);
+        var entity = _mapper.ToEntity(transaction);
         context.Transactions.Add(entity);
 
         try
@@ -242,6 +258,10 @@ internal sealed class EfCoreTransactionStore : ITransactionStore
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// A row a protected field of which cannot be restored here (SPEC-046 E38) is answered as absent and
+    /// reported; the row itself stays.
+    /// </remarks>
     public async Task<Transaction?> GetByIdAsync(TransactionId id, CancellationToken cancellationToken = default)
     {
         // Look up the transaction by primary key
@@ -252,11 +272,15 @@ internal sealed class EfCoreTransactionStore : ITransactionStore
             .FirstOrDefaultAsync(e => e.Id == id.ToString(), cancellationToken);
 
         return entity is not null
-            ? TransactionEntityMapper.ToDomain(entity)
+            ? ReadOrAnswerAbsent(entity)
             : null;
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// A row a protected field of which cannot be restored here (SPEC-046 E38) is answered as absent and
+    /// reported; the row itself stays.
+    /// </remarks>
     public async Task<Transaction?> GetByIdempotencyKeyAsync(
         string scope,
         string key,
@@ -272,7 +296,7 @@ internal sealed class EfCoreTransactionStore : ITransactionStore
                 cancellationToken);
 
         return entity is not null
-            ? TransactionEntityMapper.ToDomain(entity)
+            ? ReadOrAnswerAbsent(entity)
             : null;
     }
 
@@ -300,7 +324,7 @@ internal sealed class EfCoreTransactionStore : ITransactionStore
         }
 
         // Update the mutable fields of the entity
-        TransactionEntityMapper.UpdateEntity(entity, transaction);
+        _mapper.UpdateEntity(entity, transaction);
 
         try
         {
@@ -346,6 +370,10 @@ internal sealed class EfCoreTransactionStore : ITransactionStore
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// A row of the batch a protected field of which cannot be restored here (SPEC-046 E38) is not returned
+    /// and is deleted — see <see cref="ReadSweepBatchAsync"/>.
+    /// </remarks>
     public async Task<IReadOnlyList<Transaction>> GetExpiredAsync(
         DateTimeOffset now,
         int batchSize,
@@ -365,13 +393,14 @@ internal sealed class EfCoreTransactionStore : ITransactionStore
             .Take(batchSize)
             .ToListAsync(cancellationToken);
 
-        return entities
-            .Select(TransactionEntityMapper.ToDomain)
-            .ToList()
-            .AsReadOnly();
+        return await ReadSweepBatchAsync(context, entities, cancellationToken);
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// A row of the batch a protected field of which cannot be restored here (SPEC-046 E38) is not returned
+    /// and is deleted — see <see cref="ReadSweepBatchAsync"/>.
+    /// </remarks>
     public async Task<IReadOnlyList<Transaction>> GetStaleTerminalAsync(
         DateTimeOffset olderThan,
         int batchSize,
@@ -393,13 +422,14 @@ internal sealed class EfCoreTransactionStore : ITransactionStore
             .Take(batchSize)
             .ToListAsync(cancellationToken);
 
-        return entities
-            .Select(TransactionEntityMapper.ToDomain)
-            .ToList()
-            .AsReadOnly();
+        return await ReadSweepBatchAsync(context, entities, cancellationToken);
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// A row of the batch a protected field of which cannot be restored here (SPEC-046 E38) is not returned
+    /// and is deleted — see <see cref="ReadSweepBatchAsync"/>.
+    /// </remarks>
     public async Task<IReadOnlyList<Transaction>> GetStalledConfirmedAsync(
         DateTimeOffset confirmedBefore,
         int batchSize,
@@ -416,16 +446,14 @@ internal sealed class EfCoreTransactionStore : ITransactionStore
             .Take(batchSize)
             .ToListAsync(cancellationToken);
 
-        return entities
-            .Select(TransactionEntityMapper.ToDomain)
-            .ToList()
-            .AsReadOnly();
+        return await ReadSweepBatchAsync(context, entities, cancellationToken);
     }
 
     /// <inheritdoc />
     /// <remarks>
     /// One query by the fingerprint column and its index. A row written before the column existed
-    /// carries no fingerprint and is not returned: such a sign-in lives until its deadline.
+    /// carries no fingerprint and is not returned: such a sign-in lives until its deadline. A row a
+    /// protected field of which cannot be restored here (SPEC-046 E38) is reported and skipped, and stays.
     /// </remarks>
     public async Task<IReadOnlyList<Transaction>> GetPendingSignInsAsync(
         SignInSubjectScope scope,
@@ -436,17 +464,28 @@ internal sealed class EfCoreTransactionStore : ITransactionStore
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
 
         var pendingState = PendingStateName;
-        var fingerprint = scope.ToFingerprint();
+        var fingerprint = _scopeFingerprint.Compute(scope);
 
         var entities = await context.Transactions
             .AsNoTracking()
             .Where(e => e.State == pendingState && e.SignInSubjectFingerprint == fingerprint)
             .ToListAsync(cancellationToken);
 
-        return entities
-            .Select(TransactionEntityMapper.ToDomain)
-            .ToList()
-            .AsReadOnly();
+        var result = new List<Transaction>(entities.Count);
+        foreach (var entity in entities)
+        {
+            if (_mapper.TryToDomain(entity, out var transaction))
+            {
+                result.Add(transaction);
+                continue;
+            }
+
+            _logger.LogWarning(
+                "A pending sign-in in EF Core cannot be read: a protected field cannot be restored with the keys of this instance. It is skipped. TransactionId: {TransactionId}",
+                entity.Id);
+        }
+
+        return result.AsReadOnly();
     }
 
     /// <inheritdoc />
@@ -489,7 +528,7 @@ internal sealed class EfCoreTransactionStore : ITransactionStore
     {
         HopObservationArguments.ThrowIfInvalid(snapshot);
 
-        var json = TransactionEntityMapper.SerializeScannerContext(snapshot);
+        var json = _mapper.ToStoredScannerContext(snapshot);
         var key = id.ToString();
 
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
@@ -609,7 +648,11 @@ internal sealed class EfCoreTransactionStore : ITransactionStore
     /// only while the state is still Pending and both the mark and the list are exactly the ones read.
     /// Losing the swap means another write changed the row in between; the loop reads again and decides
     /// anew. It ends: every lost swap is a write that did go through, and the writes that can change
-    /// these columns are bounded — an outcome per missing claim, the state leaving Pending.
+    /// these columns are bounded — an outcome per missing claim, the state leaving Pending, and each
+    /// <see cref="UpdateAsync"/> of the transaction, which writes the mark anew (with encryption on, as a
+    /// new stored text every time) while a transaction is updated a finite number of times.
+    /// The condition compares the stored text read, not a value protected anew: protecting one value twice
+    /// gives two texts. A row whose mark or outcomes cannot be restored here (SPEC-046 E38) records nothing.
     /// The statement touches neither <c>ConcurrencyToken</c> nor <c>UpdatedAt</c>, and
     /// <see cref="UpdateAsync"/> never includes the column. Needs a provider that translates
     /// <c>ExecuteUpdate</c> (EF InMemory does not).
@@ -639,22 +682,24 @@ internal sealed class EfCoreTransactionStore : ITransactionStore
                 return false;
             }
 
-            var results = TransactionEntityMapper.DeserializeClaimCompletionResults(row.ClaimCompletionResultsJson);
+            if (!_mapper.TryReadClaimCompletion(row.ClaimCompletionJson, row.ClaimCompletionResultsJson, out var items, out var results))
+            {
+                _logger.LogWarning(
+                    "A claim outcome is not recorded in EF Core: a protected field of the transaction cannot be restored with the keys of this instance. TransactionId: {TransactionId}",
+                    key);
+
+                return false;
+            }
 
             if (!Enum.TryParse<TransactionState>(row.State, out var state)
-                || !ClaimCompletionWrites.CanRecord(
-                    state,
-                    TransactionEntityMapper.DeserializeClaimCompletionItems(row.ClaimCompletionJson),
-                    results,
-                    result.Claim))
+                || !ClaimCompletionWrites.CanRecord(state, items, results, result.Claim))
             {
                 return false;
             }
 
             var markJson = row.ClaimCompletionJson;
             var readResultsJson = row.ClaimCompletionResultsJson;
-            var newResultsJson = TransactionEntityMapper.SerializeClaimCompletionResults(
-                ClaimCompletionWrites.Append(results, result));
+            var newResultsJson = _mapper.ToStoredClaimCompletionResults(ClaimCompletionWrites.Append(results, result));
 
             // A null readResultsJson compares as IS NULL: EF Core's C# null semantics apply to the parameter.
             var written = await context.Transactions
@@ -671,6 +716,161 @@ internal sealed class EfCoreTransactionStore : ITransactionStore
                 return true;
             }
         }
+    }
+
+    /// <inheritdoc />
+    public bool KeepsMasterKeyRecord => true;
+
+    /// <inheritdoc />
+    public async Task<MasterKeyRecord?> GetMasterKeyRecordAsync(CancellationToken cancellationToken = default)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+
+        var entity = await context.MasterKeyRecords
+            .AsNoTracking()
+            .FirstOrDefaultAsync(e => e.Id == MasterKeyRecordEntity.SingleRowId, cancellationToken);
+
+        return entity is not null
+            ? new MasterKeyRecord(entity.KeyLabel, entity.SubjectAlgorithm, entity.EffectiveFrom)
+            : null;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// One statement decides the outcome: an <c>INSERT</c> under the constant primary key when no record is
+    /// expected, otherwise an <c>UPDATE</c> or a <c>DELETE</c> whose <c>WHERE</c> holds the three expected
+    /// fields. Needs a provider that translates <c>ExecuteUpdate</c> (EF InMemory does not).
+    /// </remarks>
+    public async Task<bool> TryReplaceMasterKeyRecordAsync(
+        MasterKeyRecord? expected,
+        MasterKeyRecord? replacement,
+        CancellationToken cancellationToken = default)
+    {
+        if (expected is null)
+        {
+            if (replacement is null)
+            {
+                throw new ArgumentException("Either the expected or the new master key record is required.", nameof(replacement));
+            }
+
+            return await TryCreateMasterKeyRecordAsync(replacement, cancellationToken);
+        }
+
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+
+        var storedAsExpected = context.MasterKeyRecords
+            .Where(e => e.Id == MasterKeyRecordEntity.SingleRowId
+                && e.KeyLabel == expected.KeyLabel
+                && e.SubjectAlgorithm == expected.SubjectAlgorithm
+                && e.EffectiveFrom == expected.EffectiveFrom);
+
+        var written = replacement is null
+            ? await storedAsExpected.ExecuteDeleteAsync(cancellationToken)
+            : await storedAsExpected.ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(e => e.KeyLabel, replacement.KeyLabel)
+                    .SetProperty(e => e.SubjectAlgorithm, replacement.SubjectAlgorithm)
+                    .SetProperty(e => e.EffectiveFrom, replacement.EffectiveFrom),
+                cancellationToken);
+
+        return written == 1;
+    }
+
+    /// <summary>
+    /// Inserts the master key record. A rejected insert means "another writer was first" only when the
+    /// re-read finds a record; otherwise the rejection has another cause, and its exception is rethrown.
+    /// </summary>
+    /// <param name="record">Record to insert.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>true — inserted by this call; false — a record is already stored.</returns>
+    private async Task<bool> TryCreateMasterKeyRecordAsync(MasterKeyRecord record, CancellationToken cancellationToken)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+
+        context.MasterKeyRecords.Add(new MasterKeyRecordEntity
+        {
+            KeyLabel = record.KeyLabel,
+            SubjectAlgorithm = record.SubjectAlgorithm,
+            EffectiveFrom = record.EffectiveFrom
+        });
+
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        catch (DbUpdateException ex) when (IsPossibleIntegrityConstraintViolation(ex))
+        {
+            if (await GetMasterKeyRecordAsync(cancellationToken) is null)
+            {
+                throw;
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Reads a row looked up by its key, answering it as absent when a protected field of it cannot be
+    /// restored here (SPEC-046 E38). The row stays.
+    /// </summary>
+    /// <param name="entity">Row as it was read.</param>
+    /// <returns>The transaction, or null when the row cannot be read here.</returns>
+    private Transaction? ReadOrAnswerAbsent(TransactionEntity entity)
+    {
+        if (_mapper.TryToDomain(entity, out var transaction))
+        {
+            return transaction;
+        }
+
+        _logger.LogWarning(
+            "A transaction in EF Core cannot be read: a protected field cannot be restored with the keys of this instance. It is answered as absent. TransactionId: {TransactionId}",
+            entity.Id);
+
+        return null;
+    }
+
+    /// <summary>
+    /// Reads a batch of a cleanup selection. A row a protected field of which cannot be restored here
+    /// (SPEC-046 E38) is not returned and is deleted by one statement on its <c>Id</c> and the
+    /// <c>ConcurrencyToken</c> read, so a row that changed in between stays for the next pass; the other rows
+    /// of the batch are returned. The row is not moved to a terminal state, and no event is published for it:
+    /// with the keys of this instance it can never be read, and left in place it would come back in every
+    /// batch of the selection.
+    /// </summary>
+    /// <param name="context">Context of the selection.</param>
+    /// <param name="entities">Rows of the batch as they were read.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The transactions of the batch that can be read.</returns>
+    private async Task<IReadOnlyList<Transaction>> ReadSweepBatchAsync(
+        TransactionDbContext context,
+        IReadOnlyList<TransactionEntity> entities,
+        CancellationToken cancellationToken)
+    {
+        var result = new List<Transaction>(entities.Count);
+
+        foreach (var entity in entities)
+        {
+            if (_mapper.TryToDomain(entity, out var transaction))
+            {
+                result.Add(transaction);
+                continue;
+            }
+
+            var id = entity.Id;
+            var readToken = entity.ConcurrencyToken;
+
+            var deleted = await context.Transactions
+                .Where(e => e.Id == id && e.ConcurrencyToken == readToken)
+                .ExecuteDeleteAsync(cancellationToken);
+
+            _logger.LogWarning(
+                "A cleanup selection in EF Core cannot read a transaction: a protected field cannot be restored with the keys of this instance. It is deleted. TransactionId: {TransactionId}, Deleted: {Deleted}",
+                id,
+                deleted == 1);
+        }
+
+        return result.AsReadOnly();
     }
 
     /// <summary>
@@ -701,7 +901,7 @@ internal sealed class EfCoreTransactionStore : ITransactionStore
 
     /// <summary>
     /// Determines whether a DbUpdateException may be an integrity constraint violation and is worth
-    /// classifying by re-reading the database state in the AddAsync handler.
+    /// classifying by re-reading the database state in the handler of a rejected insert.
     /// Provider-agnostic: a DbException is in the chain, the provider does not report it as transient
     /// (<c>DbException.IsTransient</c> — a transient error is not a constraint violation), and either
     /// its SQLSTATE is of class 23 (ANSI integrity constraint violation), or it carries no SQLSTATE at

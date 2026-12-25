@@ -89,6 +89,36 @@ public static class EmailConfigKeys
     private const string SignInMailsPerDomainMember = "SignInMailsPerDomain";
 
     /// <summary>
+    /// Member the source of <c>name</c> of a Push sign-in is stated at: the member of the global section at the
+    /// core level and the member of <see cref="RecordSection"/> above it.
+    /// </summary>
+    private const string PushNameSourceMember = "PushNameSource";
+
+    /// <summary>
+    /// Member the source of <c>preferred_username</c> of a Push sign-in is stated at: the member of the global
+    /// section at the core level and the member of <see cref="RecordSection"/> above it.
+    /// </summary>
+    private const string PushPreferredUsernameSourceMember = "PushPreferredUsernameSource";
+
+    /// <summary>
+    /// Member the source of <c>name</c> of a Pull sign-in is stated at: the member of the global section at the
+    /// core level and the member of <see cref="RecordSection"/> above it.
+    /// </summary>
+    private const string PullNameSourceMember = "PullNameSource";
+
+    /// <summary>
+    /// Member the source of <c>preferred_username</c> of a Pull sign-in is stated at: the member of the global
+    /// section at the core level and the member of <see cref="RecordSection"/> above it.
+    /// </summary>
+    private const string PullPreferredUsernameSourceMember = "PullPreferredUsernameSource";
+
+    /// <summary>
+    /// Member whether the tab of a link of a sign-in letter goes on with the sign-in is stated at: the member of
+    /// the global section at the core level and the member of <see cref="RecordSection"/> above it.
+    /// </summary>
+    private const string LinkTabContinuationMember = "LinkTabContinuation";
+
+    /// <summary>
     /// Canonical name of the key of the sign-in modes.
     /// </summary>
     private const string SignInModesKeyName = "Channels." + ChannelTypes.Email + "." + SignInModesMember;
@@ -117,6 +147,33 @@ public static class EmailConfigKeys
     /// Canonical name of the key of the sign-in mails to one recipient domain.
     /// </summary>
     private const string SignInMailsPerDomainKeyName = "Channels." + ChannelTypes.Email + "." + SignInMailsPerDomainMember;
+
+    /// <summary>
+    /// Canonical name of the key of the source of <c>name</c> of a Push sign-in.
+    /// </summary>
+    private const string PushNameSourceKeyName = "Channels." + ChannelTypes.Email + "." + PushNameSourceMember;
+
+    /// <summary>
+    /// Canonical name of the key of the source of <c>preferred_username</c> of a Push sign-in.
+    /// </summary>
+    private const string PushPreferredUsernameSourceKeyName =
+        "Channels." + ChannelTypes.Email + "." + PushPreferredUsernameSourceMember;
+
+    /// <summary>
+    /// Canonical name of the key of the source of <c>name</c> of a Pull sign-in.
+    /// </summary>
+    private const string PullNameSourceKeyName = "Channels." + ChannelTypes.Email + "." + PullNameSourceMember;
+
+    /// <summary>
+    /// Canonical name of the key of the source of <c>preferred_username</c> of a Pull sign-in.
+    /// </summary>
+    private const string PullPreferredUsernameSourceKeyName =
+        "Channels." + ChannelTypes.Email + "." + PullPreferredUsernameSourceMember;
+
+    /// <summary>
+    /// Canonical name of the key whether the tab of a link of a sign-in letter goes on with the sign-in.
+    /// </summary>
+    private const string LinkTabContinuationKeyName = "Channels." + ChannelTypes.Email + "." + LinkTabContinuationMember;
 
     /// <summary>
     /// Where a correct set of what the sign-in mail carries is written, as a rejection names it.
@@ -322,6 +379,78 @@ public static class EmailConfigKeys
         .Declare();
 
     /// <summary>
+    /// What a Push sign-in puts into <c>name</c> (<see cref="PushNameSourceKeyName"/>): a plain value of the core,
+    /// tenant and application levels, the first level stating it wins. A source that yields no value — no
+    /// display name in the header of the verified sender, <see cref="EmailClaimSource.None"/> — leaves the
+    /// claim out.
+    /// </summary>
+    internal static ConfigKey<EmailClaimSource> PushNameSource { get; } = Declared
+        .Of<EmailClaimSource>(PushNameSourceKeyName)
+        .At(ConfigLevel.Core, EmailOptions.SectionName + ":" + PushNameSourceMember)
+        .At(ConfigLevel.Tenant, RecordSection + ":" + PushNameSourceMember)
+        .At(ConfigLevel.Application, RecordSection + ":" + PushNameSourceMember)
+        .Default(EmailAdapterConfigDefaults.DefaultPushNameSource)
+        .Declare();
+
+    /// <summary>
+    /// What a Push sign-in puts into <c>preferred_username</c> (<see cref="PushPreferredUsernameSourceKeyName"/>):
+    /// a plain value of the core, tenant and application levels, the first level stating it wins. A source that
+    /// yields no value leaves the claim out.
+    /// </summary>
+    internal static ConfigKey<EmailClaimSource> PushPreferredUsernameSource { get; } = Declared
+        .Of<EmailClaimSource>(PushPreferredUsernameSourceKeyName)
+        .At(ConfigLevel.Core, EmailOptions.SectionName + ":" + PushPreferredUsernameSourceMember)
+        .At(ConfigLevel.Tenant, RecordSection + ":" + PushPreferredUsernameSourceMember)
+        .At(ConfigLevel.Application, RecordSection + ":" + PushPreferredUsernameSourceMember)
+        .Default(EmailAdapterConfigDefaults.DefaultPushPreferredUsernameSource)
+        .Declare();
+
+    /// <summary>
+    /// What a Pull sign-in puts into <c>name</c> (<see cref="PullNameSourceKeyName"/>): a plain value of the core,
+    /// tenant and application levels, the first level stating it wins. A Pull sign-in has no mail from the user,
+    /// so <see cref="EmailClaimSource.SenderName"/> is outside the domain: the level stating it is skipped
+    /// (<see cref="PullClaimSourceDomain"/>).
+    /// </summary>
+    internal static ConfigKey<EmailClaimSource> PullNameSource { get; } = Declared
+        .Of<EmailClaimSource>(PullNameSourceKeyName)
+        .At(ConfigLevel.Core, EmailOptions.SectionName + ":" + PullNameSourceMember)
+        .At(ConfigLevel.Tenant, RecordSection + ":" + PullNameSourceMember)
+        .At(ConfigLevel.Application, RecordSection + ":" + PullNameSourceMember)
+        .Domain(PullClaimSourceDomain(PullNameSourceMember))
+        .Default(EmailAdapterConfigDefaults.DefaultPullNameSource)
+        .Declare();
+
+    /// <summary>
+    /// What a Pull sign-in puts into <c>preferred_username</c> (<see cref="PullPreferredUsernameSourceKeyName"/>):
+    /// a plain value of the core, tenant and application levels, the first level stating it wins, with the
+    /// domain of <see cref="PullNameSource"/>.
+    /// </summary>
+    internal static ConfigKey<EmailClaimSource> PullPreferredUsernameSource { get; } = Declared
+        .Of<EmailClaimSource>(PullPreferredUsernameSourceKeyName)
+        .At(ConfigLevel.Core, EmailOptions.SectionName + ":" + PullPreferredUsernameSourceMember)
+        .At(ConfigLevel.Tenant, RecordSection + ":" + PullPreferredUsernameSourceMember)
+        .At(ConfigLevel.Application, RecordSection + ":" + PullPreferredUsernameSourceMember)
+        .Domain(PullClaimSourceDomain(PullPreferredUsernameSourceMember))
+        .Default(EmailAdapterConfigDefaults.DefaultPullPreferredUsernameSource)
+        .Declare();
+
+    /// <summary>
+    /// Whether the tab a link of a sign-in letter is opened in goes on with the sign-in itself when it is the
+    /// browser the sign-in was started in (<see cref="LinkTabContinuationKeyName"/>, SPEC-016 EM-218): a plain
+    /// value of the core, tenant and application levels, the first level stating it wins — so the integrator
+    /// decides it for the whole deployment, a tenant or one application. Shipped off
+    /// (<see cref="EmailAdapterConfigDefaults.DefaultLinkTabContinuation"/>): the tab sends the user back to
+    /// the sign-in window, as it always did.
+    /// </summary>
+    internal static ConfigKey<EmailLinkTabContinuation> LinkTabContinuation { get; } = Declared
+        .Of<EmailLinkTabContinuation>(LinkTabContinuationKeyName)
+        .At(ConfigLevel.Core, EmailOptions.SectionName + ":" + LinkTabContinuationMember)
+        .At(ConfigLevel.Tenant, RecordSection + ":" + LinkTabContinuationMember)
+        .At(ConfigLevel.Application, RecordSection + ":" + LinkTabContinuationMember)
+        .Default(EmailAdapterConfigDefaults.DefaultLinkTabContinuation)
+        .Declare();
+
+    /// <summary>
     /// Declarations of this channel — what <c>AddEmail()</c> registers into the container, and what
     /// the schema of a deployment carries because of it.
     /// </summary>
@@ -344,6 +473,21 @@ public static class EmailConfigKeys
     /// <returns><c>true</c> when the setting admits the set.</returns>
     internal static bool IsWellFormedPullMethods(IReadOnlyList<EmailPullMethod> methods) =>
         methods.Count > 0 && methods.All(static method => Enum.IsDefined(method));
+
+    /// <summary>
+    /// Domain of a source of a profile claim of a Pull sign-in stated at <paramref name="member"/>: a member of
+    /// the enumeration other than <see cref="EmailClaimSource.SenderName"/>. The policy is the lenient one, as
+    /// for <see cref="PullMethods"/>: a level stating a source outside it is skipped, and the level above it
+    /// stands — at the core level the shipped source.
+    /// </summary>
+    /// <param name="member">Member the source is stated at.</param>
+    /// <returns>The domain of the key.</returns>
+    private static ConfigValueDomain<EmailClaimSource> PullClaimSourceDomain(string member) => new(
+        static source => Enum.IsDefined(source) && source != EmailClaimSource.SenderName,
+        "one of the sources None, Email and LocalPart",
+        "'" + EmailOptions.SectionName + ":" + member + "' of the core level, or '" + RecordSection + ":" + member
+        + "' of the record of a tenant or an application",
+        ConfigValueRejectionPolicy.SkipStep);
 
     /// <summary>
     /// The stricter of two limits a zero switches off: the smaller positive one; a zero yields to any positive

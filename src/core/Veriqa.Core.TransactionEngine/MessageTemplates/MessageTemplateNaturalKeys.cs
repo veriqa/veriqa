@@ -41,8 +41,17 @@ public static class MessageTemplateNaturalKeys
     public const string PromptWithoutRegion = "Confirm sign-in to \"{app}\" — request at {requested_at} from {browser} on {os}\n\nIf it was not you, decline the request.";
 
     /// <summary>
-    /// Prompt without initiator details: application + time of the request — the step a missing browser
-    /// or OS degrades onto, since the time is the transaction's own and does not go with them.
+    /// Prompt without browser and OS: application + time of the request + region — the step a device that
+    /// is no browser (a TV application, a command line) degrades onto. The region comes from the address of
+    /// the device, not from its User-Agent, so it is known all the same, and it is what lets the user notice
+    /// a request started elsewhere.
+    /// </summary>
+    public const string PromptRegionOnly = "Confirm sign-in to \"{app}\" — request at {requested_at} from {region}\n\nIf it was not you, decline the request.";
+
+    /// <summary>
+    /// Prompt without initiator details: application + time of the request — the step a missing region
+    /// degrades onto when the browser or the OS is missing too, since the time is the transaction's own
+    /// and does not go with them.
     /// </summary>
     public const string PromptRequestTimeOnly = "Confirm sign-in to \"{app}\" — request at {requested_at}\n\nIf it was not you, decline the request.";
 
@@ -218,8 +227,8 @@ public static class MessageTemplateNaturalKeys
 
     /// <summary>
     /// Deep-link prefill carrying no payload in its text at all — the degradation floor of the ladder,
-    /// and the live text of a prefill whose payload rides elsewhere (the Email Push mail whose
-    /// correlation token is the recipient local part, SPEC-016 §5.3).
+    /// and the live text of a prefill whose payload rides elsewhere (the Email Push mail drawn into a QR
+    /// code itself whose correlation token is the recipient local part, SPEC-016 §5.3).
     /// </summary>
     public const string PrefillWithoutPayload = "Send this message to sign in.";
 
@@ -246,8 +255,10 @@ public static class MessageTemplateNaturalKeys
     public const string PrefillMailSubjectWithToken = "Sign in: {token}";
 
     /// <summary>
-    /// Body of the mail prefill that carries the correlation token. The application is named by the
-    /// subject alone: the whole mail goes into the link and its QR code.
+    /// Body of the mail prefill that carries the correlation token, in a mail drawn into a QR code itself.
+    /// The application is named by the subject alone: the whole mail goes into the link and its QR code.
+    /// The mail of the channel button and of the hop QR target is never drawn into a QR code itself, so it
+    /// states its detailed wording of its own (SPEC-036 TPL-135).
     /// </summary>
     public const string PrefillMailBody = "{prefill_intro}\n\nToken: {token}";
 

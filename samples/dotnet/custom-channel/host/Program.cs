@@ -39,7 +39,7 @@ builder.Services.AddVeriqaAuthServer(builder.Configuration, builder.Environment,
         // \A[a-z][a-z0-9-]{0,63}\z and the value the adapter returns from ChannelType — otherwise the
         // server fails to start. Veriqa maps POST /api/channels/acme-chat/webhook for the channel
         // (plus the tenant-segment variant) with the same rate limit and body limit as the built-in
-        // channels, and shows the channel in the sign-in window.
+        // channels. The sign-in window shows the channel once it is declared, below.
         adapters.AddChannel(
             AcmeChatConstants.ChannelType,
             serviceProvider => new AcmeChatChannelAdapter(
@@ -58,7 +58,7 @@ builder.Services.AddVeriqaAuthServer(builder.Configuration, builder.Environment,
 // The core-level declaration of the channel — a step of its own next to AddChannel, the one the
 // built-in channels take as well. AddChannel registers the adapter and its route; the declaration is
 // what puts the channel into the set available at core level, and the readers of that set skip a
-// channel missing from it: a channel started by a code gets no hop link into its QR code without it.
+// channel missing from it: without the declaration the sign-in window does not show the channel.
 // The sample channel has no switch of its own, so it is declared always on; a real channel reads its
 // Enabled flag here through IOptionsMonitor.
 builder.Services.AddSingleton(new CoreChannelDeclaration(

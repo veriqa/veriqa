@@ -19,11 +19,6 @@ namespace Veriqa.Core.ChannelAdapter.Pipeline;
 public sealed record TransactionSlotSource
 {
     /// <summary>
-    /// Type of the transaction (login, confirmation); null when the render point does not know it.
-    /// </summary>
-    public required string? TransactionType { get; init; }
-
-    /// <summary>
     /// Application attribution of the transaction (the calling client's identifier); null when the
     /// transaction states none.
     /// </summary>
@@ -78,7 +73,6 @@ public sealed record TransactionSlotSource
 
         return new TransactionSlotSource
         {
-            TransactionType = transaction.Type,
             ApplicationId = transaction.GetApplicationId(),
             ApplicationName = transaction.GetApplicationName(),
             BrandName = transaction.GetBrandName(),
@@ -102,7 +96,6 @@ public sealed record TransactionSlotSource
 
         return new TransactionSlotSource
         {
-            TransactionType = context.TransactionType,
             ApplicationId = context.ClientId,
             ApplicationName = context.ApplicationName,
             BrandName = context.BrandName,

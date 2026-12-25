@@ -16,9 +16,10 @@ namespace Veriqa.Core.ChannelAdapter.Pipeline;
 /// <summary>
 /// Implementation of the post-completion action resolution (SPEC-012 §4.9). Consumes the canonical
 /// level resolver (anti-fork CFG-202 — builds no precedence of its own): key
-/// <see cref="CompletionBehaviorConfigKeys.Action"/> asked about the adapter's channel → the shipped
-/// action where no level states one → clamp of an action the channel cannot render to the channel's
-/// default, with a WARNING and an audit event.
+/// <see cref="CompletionBehaviorConfigKeys.Action"/> asked about the adapter's channel → the entry of
+/// the core level the channel brings, where the answer came from below that step → the shipped action
+/// where no level states one → clamp of an action the channel cannot render to the channel's default,
+/// with a WARNING and an audit event.
 /// </summary>
 internal sealed class CompletionBehaviorResolver : ICompletionBehaviorResolver
 {
@@ -87,8 +88,17 @@ internal sealed class CompletionBehaviorResolver : ICompletionBehaviorResolver
             cancellationToken);
 
         // 2. The key declares no answer for a deployment in which no level states the action, so an
-        //    unanswered chain is read as the action the product ships with.
+        //    unanswered chain is read as the action the product ships with. A channel may bring the
+        //    entry the core level states for it (SPEC-012 CFG-098): it stands at the channel's step of
+        //    the core level and answers wherever the resolution came from below that step — the plain
+        //    member of the core level, or no level at all.
         var requested = resolved.SourceLevel is null ? Shipped.Action : resolved.Value;
+
+        if (adapter.Capabilities.CoreLevelCompletionBehaviorAction is { } channelEntry
+            && AnsweredBelowChannelStepOfCore(resolved))
+        {
+            requested = channelEntry;
+        }
 
         // 3. Doing nothing needs no rendering, so it is honoured on every channel as asked.
         if (requested is CompletionBehaviorAction.None)
@@ -124,6 +134,21 @@ internal sealed class CompletionBehaviorResolver : ICompletionBehaviorResolver
 
         return applied;
     }
+
+    /// <summary>
+    /// Whether the resolved action came from below the channel's step of the core level — the place an
+    /// entry the channel brings for the core level stands at. Two answers lie below it: the plain action
+    /// of the core level (the core level answered, and its answering step addressed no channel) and no
+    /// answer at all. An answer of a level above the core, and an entry the core configuration states
+    /// for the channel itself, lie above it: a level outranks the dimension, and inside a level the
+    /// entry of the channel is read before the plain member (SPEC-012 CFG-236).
+    /// </summary>
+    /// <param name="resolved">Result of the canonical resolution asked about the channel.</param>
+    /// <returns><c>true</c> when the entry the channel brings answers in place of the result.</returns>
+    private static bool AnsweredBelowChannelStepOfCore(ResolvedValue<CompletionBehaviorAction> resolved) =>
+        resolved.SourceLevel is null
+        || (resolved.SourceLevel is ConfigLevel.Core
+            && !resolved.AddressedDimensions.Contains(ConfigDimensionNames.Channel));
 
     /// <summary>
     /// Writes the clamp into the integrator's journal: one audit event on the transaction bus. The

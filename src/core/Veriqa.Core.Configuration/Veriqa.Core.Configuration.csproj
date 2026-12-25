@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <LangVersion>preview</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -23,6 +23,14 @@
 
   <!-- Declared inventory of the public surface (PublicAPI.*.txt + RS0016/RS0017 as errors). -->
   <Import Project="$(MSBuildThisFileDirectory)..\..\..\build\PublicApi.props" />
+
+  <ItemGroup>
+    <!-- The auth server is a product friend, not a third-party consumer: whether an OIDC client is
+         available asks whether the last walk of the configuration snapshot threw its entry out
+         (ConfigSnapshotEffect), a seam between the report and the resolution that is internal by
+         design. Publishing it instead would publish an API nobody outside the product needs. -->
+    <InternalsVisibleTo Include="Veriqa.Core.AuthServer" />
+  </ItemGroup>
 
   <ItemGroup>
     <!-- The caching layer of the resolver is hidden behind a port that is PUBLIC (a port declared
@@ -59,6 +67,13 @@
          deployment has stays the host's decision. -->
     <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Binder" />
+    <!-- The configuration itself and its file sources: the guard that keeps the last loaded content of a
+         configuration file in effect while a reload of the file fails reaches the file providers of the
+         host (FileExtensions) and the chained configuration a generic host nests them in (the
+         configuration package). Neither registers a provider either: the guard only looks at the ones
+         the host already has. -->
+    <PackageReference Include="Microsoft.Extensions.Configuration" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.FileExtensions" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" />
     <!-- Logging AND its abstractions: the module logs (Abstractions) and calls services.AddLogging(),

@@ -48,7 +48,10 @@ namespace Veriqa.Core.ChannelAdapter.WebProviders.Pages;
 /// of the menu.</item>
 /// </list>
 /// Every event goes to the core the way a webhook event does, under the tenant of its transaction.
-/// Nothing here depends on the type of the transaction.
+/// What the pages show and take does not depend on the type of the transaction. The way a page takes a
+/// tab the sign-in window or the confirmation page sent to the channel does, by the mechanics of OIDC
+/// only: a sign-in has the callback of its window and an authorization request to repeat, a confirmation
+/// has neither (<see cref="WebProviderDepartureRule"/>).
 /// </summary>
 internal static class WebProviderEndpoints
 {
@@ -122,7 +125,8 @@ internal static class WebProviderEndpoints
     /// identifier, the transaction travels in the state OpenIddict protects, and the scopes its
     /// requirements demand of the channel are left for the challenge (<see cref="WebProviderDemandedScopes"/>).
     /// Any other link is answered with <c>404</c> and the page of a request not found, without leaving
-    /// for the provider.
+    /// for the provider; a tab the sign-in window or the confirmation page sent here is taken back to it by
+    /// the rule of <see cref="WebProviderDepartureRule.ForNotice"/>.
     /// </summary>
     /// <param name="httpContext">The request.</param>
     /// <param name="channelType">The channel.</param>
@@ -130,15 +134,18 @@ internal static class WebProviderEndpoints
     private static async Task<IResult> HandleStartAsync(HttpContext httpContext, string channelType)
     {
         var services = httpContext.RequestServices;
-        var transaction = await TryLoadTransactionAsync(
-            services,
-            httpContext.Request.Query[WebProviderRoutes.TransactionQueryParameter].FirstOrDefault(),
-            httpContext.RequestAborted);
+        var transactionValue = httpContext.Request.Query[WebProviderRoutes.TransactionQueryParameter].FirstOrDefault();
+        var transaction = await TryLoadTransactionAsync(services, transactionValue, httpContext.RequestAborted);
 
         if (!IsLive(transaction, services, out var live))
         {
             return await NoticeAsync(
-                httpContext, channelType, transaction, WebProviderPageStrings.RequestNotFound, StatusCodes.Status404NotFound);
+                httpContext,
+                channelType,
+                transaction,
+                WebProviderPageStrings.RequestNotFound,
+                StatusCodes.Status404NotFound,
+                DepartureOf(services, transaction, transactionValue, providerRefused: false));
         }
 
         if (RegistrationOf(services, channelType) is { } registration)
@@ -152,6 +159,14 @@ internal static class WebProviderEndpoints
             [TransactionPropertyName] = live.Id.ToString()
         });
 
+        // The login_hint the relying party stated for the transaction goes to the provider as the hint of the
+        // challenge (OIDC Core §3.1.2.1), trusted or not: it only preselects the account there, and the person
+        // still signs in to the provider themselves.
+        if (live.GetLoginHint() is { } loginHint)
+        {
+            properties.Items[OpenIddictClientAspNetCoreConstants.Properties.LoginHint] = loginHint;
+        }
+
         return Results.Challenge(properties, [OpenIddictClientAspNetCoreDefaults.AuthenticationScheme]);
     }
 
@@ -162,7 +177,11 @@ internal static class WebProviderEndpoints
     /// did not pass, none of which reaches the core; the user may follow the link again. A confirmed
     /// account of a live transaction gets its session of the page and the mark of it, then the start of
     /// the sign-in goes to the core the way a webhook event does, and the browser is sent to the page.
-    /// No session of the host is created.
+    /// No session of the host is created. A refusal and a request no longer live take a tab the sign-in
+    /// window or the confirmation page sent to the channel back to it by the rule of
+    /// <see cref="WebProviderDepartureRule.ForNotice"/>, and a refusal of a live transaction in a tab the
+    /// direct way into the channel sent here cancels the transaction by the mark of the tab; a fault of the
+    /// configuration does neither.
     /// </summary>
     /// <param name="httpContext">The request.</param>
     /// <param name="channelType">The channel.</param>
@@ -192,13 +211,23 @@ internal static class WebProviderEndpoints
                 error);
 
             return await NoticeAsync(
-                httpContext, channelType, transaction, WebProviderPageStrings.ProviderRefused, StatusCodes.Status400BadRequest);
+                httpContext,
+                channelType,
+                transaction,
+                WebProviderPageStrings.ProviderRefused,
+                StatusCodes.Status400BadRequest,
+                DepartureOf(services, transaction, transactionValue, providerRefused: true));
         }
 
         if (!IsLive(transaction, services, out var live))
         {
             return await NoticeAsync(
-                httpContext, channelType, transaction, WebProviderPageStrings.RequestNotFound, StatusCodes.Status404NotFound);
+                httpContext,
+                channelType,
+                transaction,
+                WebProviderPageStrings.RequestNotFound,
+                StatusCodes.Status404NotFound,
+                DepartureOf(services, transaction, transactionValue, providerRefused: false));
         }
 
         if (RegistrationOf(services, channelType) is not { } registration
@@ -206,8 +235,10 @@ internal static class WebProviderEndpoints
         {
             logger.LogError("Web provider channel {ChannelType}: the channel is not registered", channelType);
 
+            // A fault of the configuration goes back nowhere: the next attempt would fail the same way, and
+            // the page the tab came from would hide the line that tells it.
             return await NoticeAsync(
-                httpContext, channelType, live, WebProviderPageStrings.Failed, StatusCodes.Status500InternalServerError);
+                httpContext, channelType, live, WebProviderPageStrings.Failed, StatusCodes.Status500InternalServerError, departure: null);
         }
 
         var timeProvider = services.GetRequiredService<TimeProvider>();
@@ -221,7 +252,12 @@ internal static class WebProviderEndpoints
                 live.Id.ToString());
 
             return await NoticeAsync(
-                httpContext, channelType, live, WebProviderPageStrings.ProviderRefused, StatusCodes.Status400BadRequest);
+                httpContext,
+                channelType,
+                live,
+                WebProviderPageStrings.ProviderRefused,
+                StatusCodes.Status400BadRequest,
+                DepartureOf(services, live, transactionValue: null, providerRefused: true));
         }
 
         // The session ends with the state of its transaction; the transaction is live, so it ends later
@@ -249,6 +285,8 @@ internal static class WebProviderEndpoints
     /// The page of the session the mark of the browser names. A browser without the mark — the
     /// address opened elsewhere — gets <c>403</c> and a page with nothing of the session; while the
     /// claim form waits, the browser is sent to the form (<see cref="WebProviderSessionPage.FormToOpen"/>).
+    /// The page names the way of a tab the sign-in window or the confirmation page sent to the channel
+    /// (<see cref="WebProviderPageView.Departure"/>), and the script takes it in such a tab only.
     /// </summary>
     /// <param name="httpContext">The request.</param>
     /// <param name="channelType">The channel.</param>
@@ -263,7 +301,7 @@ internal static class WebProviderEndpoints
         if (page is null)
         {
             return await NoticeAsync(
-                httpContext, channelType, transaction: null, WebProviderPageStrings.NotInThisBrowser, StatusCodes.Status403Forbidden);
+                httpContext, channelType, transaction: null, WebProviderPageStrings.NotInThisBrowser, StatusCodes.Status403Forbidden, departure: null);
         }
 
         if (page.FormToOpen() is { } formUrl)
@@ -272,11 +310,24 @@ internal static class WebProviderEndpoints
             return Results.StatusCode(StatusCodes.Status303SeeOther);
         }
 
+        // A sign-in started by a device goes on on the question page of the core, and only the phone can show
+        // it: no other page waits for the sign-in, so this one leaves for it itself, with or without the mark
+        // of the tab.
+        if (page.Transaction is { } waiting
+            && CoreQuestionPage.IsDeviceSignIn(waiting)
+            && page.View.Departure is WebProviderDeparture.Continue)
+        {
+            httpContext.Response.Headers.Location = CoreQuestionPage.PathOf(httpContext.Request.PathBase, waiting.Id);
+            return Results.StatusCode(StatusCodes.Status303SeeOther);
+        }
+
         var frame = await FrameAsync(httpContext, channelType, page.Transaction);
         var remaining = page.Session.ExpiresAt - services.GetRequiredService<TimeProvider>().GetUtcNow();
 
         // A transaction still waiting for the claims is not over: the link to the claim form or the
-        // action after the sign-in has yet to reach this page, so the tab stays open for it.
+        // action after the sign-in has yet to reach this page, so the tab stays open for it. A tab the
+        // sign-in window or the confirmation page sent here is never closed by the script: it takes the way
+        // of the view instead, or shows the page.
         var closesTab = page.View.IsOver
             && page.Transaction?.IsCompletingClaims() != true
             && !await HasActionAfterSignInAsync(services, channelType, page.Transaction, httpContext.RequestAborted);
@@ -298,6 +349,13 @@ internal static class WebProviderEndpoints
     /// and is what the user reads there, so the page stays open for it. The core performs it only for a
     /// sign-in that went through: a confirmation, a declined, failed or expired sign-in and a transaction
     /// that is gone have none. The action is the one the core performs, resolved by the same resolver.
+    /// <para>
+    /// The channel declares no action but <c>None</c> today, so the answer here is <c>false</c> for every
+    /// transaction. The resolver is not asked then: it would clamp the action configured for other
+    /// channels and log a warning and an audit event on every render of the page, while the clamp of the
+    /// transaction is already recorded once when the core performs the action. The check is kept as
+    /// written; whether the channel gets its actions back is decided later.
+    /// </para>
     /// </summary>
     /// <param name="services">Request service provider.</param>
     /// <param name="channelType">The channel.</param>
@@ -314,6 +372,14 @@ internal static class WebProviderEndpoints
             || !string.Equals(transaction.Type, TransactionTypes.Login, StringComparison.Ordinal)
             || transaction.State is not (TransactionState.Confirmed or TransactionState.Completed)
             || AdapterOf(services, channelType) is not { } adapter)
+        {
+            return false;
+        }
+
+        // Asking the resolver for a channel that can perform no action only clamps; the clamp writes the
+        // log and the journal, which a page render must not do.
+        if (adapter.Capabilities.SupportedCompletionBehaviorActions.All(
+                supported => supported is CompletionBehaviorAction.None))
         {
             return false;
         }
@@ -370,7 +436,7 @@ internal static class WebProviderEndpoints
         if (!string.Equals(form[WebProviderPageFields.Transaction].ToString(), session.TransactionId.ToString(), StringComparison.Ordinal))
         {
             return await NoticeAsync(
-                httpContext, channelType, transaction: null, WebProviderPageStrings.NotInThisBrowser, StatusCodes.Status403Forbidden);
+                httpContext, channelType, transaction: null, WebProviderPageStrings.NotInThisBrowser, StatusCodes.Status403Forbidden, departure: null);
         }
 
         var answer = form[WebProviderPageFields.Answer].ToString();
@@ -378,7 +444,7 @@ internal static class WebProviderEndpoints
         if (!confirms && !string.Equals(answer, WebProviderPageFields.AnswerDecline, StringComparison.Ordinal))
         {
             return await NoticeAsync(
-                httpContext, channelType, transaction: null, WebProviderPageStrings.PageOutOfDate, StatusCodes.Status400BadRequest);
+                httpContext, channelType, transaction: null, WebProviderPageStrings.PageOutOfDate, StatusCodes.Status400BadRequest, departure: null);
         }
 
         var store = services.GetRequiredService<IWebProviderStateStore>();
@@ -510,9 +576,9 @@ internal static class WebProviderEndpoints
         WebProviderPageSession? session) =>
         session is null
             ? await NoticeAsync(
-                httpContext, channelType, transaction: null, WebProviderPageStrings.NotInThisBrowser, StatusCodes.Status403Forbidden)
+                httpContext, channelType, transaction: null, WebProviderPageStrings.NotInThisBrowser, StatusCodes.Status403Forbidden, departure: null)
             : await NoticeAsync(
-                httpContext, channelType, transaction: null, WebProviderPageStrings.PageOutOfDate, StatusCodes.Status400BadRequest);
+                httpContext, channelType, transaction: null, WebProviderPageStrings.PageOutOfDate, StatusCodes.Status400BadRequest, departure: null);
 
     /// <summary>
     /// Hands an event of the page to the core the way a webhook event is handed: the question goes back
@@ -767,19 +833,53 @@ internal static class WebProviderEndpoints
     /// <param name="transaction">The transaction the page is branded and worded for; <c>null</c> — none.</param>
     /// <param name="naturalKey">Natural Key of the line.</param>
     /// <param name="statusCode">Status of the answer.</param>
+    /// <param name="departure">The way a tab holding the mark of the transaction is taken
+    /// (<see cref="DepartureOf"/>); <c>null</c> — the page goes nowhere.</param>
     /// <returns>The page.</returns>
     private static async Task<IResult> NoticeAsync(
         HttpContext httpContext,
         string channelType,
         Transaction? transaction,
         string naturalKey,
-        int statusCode)
+        int statusCode,
+        WebProviderNoticeDeparture? departure)
     {
         DisableCaching(httpContext);
 
         var frame = await FrameAsync(httpContext, channelType, transaction);
 
-        return Html(WebProviderPageRenderer.BuildNoticePage(frame, naturalKey), statusCode);
+        return Html(WebProviderPageRenderer.BuildNoticePage(frame, naturalKey, departure), statusCode);
+    }
+
+    /// <summary>
+    /// The way a page of an unknown or ended request, or of a refusal of the provider, takes a tab the
+    /// sign-in window, the confirmation page or the direct way into the channel sent to the channel
+    /// (<see cref="WebProviderDepartureRule.ForNotice"/>). The transaction is known by its record, else by
+    /// the identifier the request carried; with neither — a state that did not pass — the page goes
+    /// nowhere.
+    /// </summary>
+    /// <param name="services">Request service provider.</param>
+    /// <param name="transaction">The transaction as the store holds it; <c>null</c> — none to read.</param>
+    /// <param name="transactionValue">Identifier of the transaction as the request carried it; <c>null</c> — none.</param>
+    /// <param name="providerRefused">Whether the provider refused the account.</param>
+    /// <returns>The transaction as the mark names it and the way; <c>null</c> — no way.</returns>
+    private static WebProviderNoticeDeparture? DepartureOf(
+        IServiceProvider services,
+        Transaction? transaction,
+        string? transactionValue,
+        bool providerRefused)
+    {
+        var transactionId = transaction?.Id.ToString()
+            ?? (TransactionId.TryParse(transactionValue, out var parsed) ? parsed.ToString() : null);
+        if (transactionId is null)
+        {
+            return null;
+        }
+
+        var way = WebProviderDepartureRule.ForNotice(
+            transaction, providerRefused, services.GetRequiredService<TimeProvider>().GetUtcNow());
+
+        return way is WebProviderDeparture.None ? null : new WebProviderNoticeDeparture(transactionId, way);
     }
 
     /// <summary>
@@ -884,7 +984,7 @@ internal static class WebProviderEndpoints
                 httpContext.Request.Path.ToString());
 
             return await NoticeAsync(
-                httpContext, channelType, transaction: null, WebProviderPageStrings.Failed, StatusCodes.Status500InternalServerError);
+                httpContext, channelType, transaction: null, WebProviderPageStrings.Failed, StatusCodes.Status500InternalServerError, departure: null);
         }
     }
 

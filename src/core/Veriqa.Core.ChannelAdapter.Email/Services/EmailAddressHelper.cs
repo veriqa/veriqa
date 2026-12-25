@@ -272,7 +272,8 @@ internal static class EmailAddressHelper
     /// <summary>
     /// Extracts the sender display name — the alias in "Dmitrii &lt;user@example.com&gt;" — from a raw
     /// address header value and makes it safe to carry in a claim (SPEC-016 §6.3).
-    /// An alias in RFC 2047 encoded-word form (<c>=?utf-8?B?...?=</c>) is decoded first: the .NET parser
+    /// The quoted-pair escapes the parser leaves in the alias are removed first (see <see cref="UnescapeQuotedPairs"/>).
+    /// An alias in RFC 2047 encoded-word form (<c>=?utf-8?B?...?=</c>) is decoded next: the .NET parser
     /// returns it verbatim, and whether a provider hands the header over already decoded is not ours to
     /// rely on.
     /// The alias is typed by the sender and is covered by neither SPF, DKIM nor DMARC, so it is treated
@@ -309,9 +310,47 @@ internal static class EmailAddressHelper
         // remove (control and format characters), and it would otherwise clean the encoded form instead.
         // UTF-8 bytes keep an already decoded non-ASCII alias intact — MimeKit reads 8-bit text as UTF-8
         // first.
-        var decodedDisplayName = Rfc2047.DecodePhrase(Encoding.UTF8.GetBytes(displayName));
+        var decodedDisplayName = Rfc2047.DecodePhrase(Encoding.UTF8.GetBytes(UnescapeQuotedPairs(displayName)));
 
         return SanitizeDisplayName(decodedDisplayName);
+    }
+
+    /// <summary>
+    /// Removes the quoted-pair escapes (RFC 5322 §3.2.1) the .NET parser leaves in
+    /// <see cref="MailAddress.DisplayName"/>: <c>\x</c> becomes <c>x</c>, so <c>"John \"JJ\" Smith"</c> yields
+    /// <c>John "JJ" Smith</c> rather than the escaped form. A trailing lone backslash escapes nothing and is
+    /// kept as is.
+    /// </summary>
+    /// <param name="displayName">Display name as the parser returned it.</param>
+    /// <returns>The display name without the escapes.</returns>
+    private static string UnescapeQuotedPairs(string displayName)
+    {
+        if (!displayName.Contains('\\'))
+        {
+            return displayName;
+        }
+
+        var builder = new StringBuilder(displayName.Length);
+        var escaped = false;
+
+        foreach (var character in displayName)
+        {
+            if (character is '\\' && !escaped)
+            {
+                escaped = true;
+                continue;
+            }
+
+            builder.Append(character);
+            escaped = false;
+        }
+
+        if (escaped)
+        {
+            builder.Append('\\');
+        }
+
+        return builder.ToString();
     }
 
     /// <summary>

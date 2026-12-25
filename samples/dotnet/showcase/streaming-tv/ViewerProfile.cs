@@ -17,7 +17,8 @@ namespace Veriqa.Sample.DotNet.Showcase.StreamingTv;
 /// the page can leave the line out instead of drawing an empty one. The age and the favourite genre
 /// come from no channel: Veriqa collected them on its form inside the sign-in.
 /// </summary>
-/// <param name="DisplayName">The <c>name</c> claim; always present for a signed-in person.</param>
+/// <param name="DisplayName">The <c>name</c> claim, or <see cref="NamelessDisplayName"/> when the
+/// channel gave no name.</param>
 /// <param name="GivenName">The <c>given_name</c> claim, or null.</param>
 /// <param name="FamilyName">The <c>family_name</c> claim, or null.</param>
 /// <param name="ChannelType">The <c>channel_type</c> claim: the channel this session came through.</param>
@@ -45,6 +46,9 @@ public sealed record ViewerProfile(
     int? Age,
     string? PreferredGenre)
 {
+    /// <summary>What the page calls the person watching when the channel gave no name.</summary>
+    private const string NamelessDisplayName = "Viewer";
+
     /// <summary>The form of a <c>birthdate</c> claim (OIDC Core §5.1).</summary>
     private const string BirthdateFormat = "yyyy-MM-dd";
 
@@ -88,9 +92,8 @@ public sealed record ViewerProfile(
             return null;
         }
 
-        // The name is the one claim Veriqa always issues; a channel that gave nothing else still
-        // gives this, so the card is never nameless.
-        var displayName = Value(user, VeriqaClaimTypes.Name) ?? user.Identity.Name ?? string.Empty;
+        // Veriqa issues a name only when the channel gave one; the card is never nameless.
+        var displayName = Value(user, VeriqaClaimTypes.Name) ?? user.Identity.Name ?? NamelessDisplayName;
         var channelType = Value(user, VeriqaClaimTypes.ChannelType);
         var isTelegram = channelType is not null
             && SampleIdentityTypes.ForChannel(channelType) == SampleIdentityTypes.TelegramUserId;

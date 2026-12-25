@@ -13,6 +13,7 @@ using Veriqa.Core.AuthServer.Constants;
 using Veriqa.Core.AuthServer.Infrastructure;
 using Veriqa.Core.ChannelAdapter.Abstractions;
 using Veriqa.Core.ChannelAdapter.Domain;
+using Veriqa.Core.ChannelAdapter.MultiTenancy;
 using Veriqa.Core.Configuration;
 using Veriqa.Core.Contracts;
 using Veriqa.Core.TransactionEngine.Common;
@@ -48,7 +49,8 @@ internal sealed class ClaimRequirementsBuilder
     private readonly ClaimRequirementSettings _settings;
 
     /// <summary>
-    /// The canonical resolver — the switch of the claims completion form is read through it.
+    /// The canonical resolver — the switch of the claims completion form and the channels available to the
+    /// tenant are read through it.
     /// </summary>
     private readonly IConfigurationResolver _resolver;
 
@@ -196,7 +198,8 @@ internal sealed class ClaimRequirementsBuilder
             LowerWithoutForm(requirements);
         }
 
-        return ApplyPhoneChannelFilter(request.ClientId, requirements, allowedChannelTypes);
+        return await ApplyPhoneChannelFilterAsync(
+            request.ClientId, resolution.TenantId, requirements, allowedChannelTypes, cancellationToken);
     }
 
     /// <summary>
@@ -224,16 +227,22 @@ internal sealed class ClaimRequirementsBuilder
 
     /// <summary>
     /// Narrows the channels of the transaction to those able to provide a required phone number
-    /// (SPEC-041 L48). Without a required phone number the allowed channel types stay as they came.
+    /// (SPEC-041 L48). A channel that is not available to the tenant provides nothing: it is not shown, so
+    /// leaving it as the only one would create a transaction with no way in. Without a required phone number
+    /// the allowed channel types stay as they came.
     /// </summary>
     /// <param name="clientId">Client of the request — named in the log entry of a refusal.</param>
+    /// <param name="tenantId">Tenant of the request; null — the default implicit one.</param>
     /// <param name="requirements">Requirement set of the transaction.</param>
     /// <param name="allowedChannelTypes">Channel types of <c>acr_values</c>; null admits every channel.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The decision, or the refusal when no channel remains.</returns>
-    private Result<ClaimRequirementsDecision> ApplyPhoneChannelFilter(
+    private async ValueTask<Result<ClaimRequirementsDecision>> ApplyPhoneChannelFilterAsync(
         string? clientId,
+        string? tenantId,
         IReadOnlyList<ClaimRequirement> requirements,
-        IReadOnlyList<string>? allowedChannelTypes)
+        IReadOnlyList<string>? allowedChannelTypes,
+        CancellationToken cancellationToken)
     {
         var phoneRequired = requirements.Any(requirement =>
             requirement.Level is ClaimRequirementLevel.Required
@@ -245,10 +254,27 @@ internal sealed class ClaimRequirementsBuilder
                 new ClaimRequirementsDecision(requirements, allowedChannelTypes));
         }
 
-        var candidates = _adapters
-            .Where(adapter => allowedChannelTypes is null
-                || allowedChannelTypes.Contains(adapter.ChannelType, StringComparer.OrdinalIgnoreCase))
-            .ToList();
+        var candidates = new List<IChannelAdapter>();
+        var unavailable = new List<string>();
+        foreach (var adapter in _adapters)
+        {
+            var isAllowed = allowedChannelTypes is null
+                || allowedChannelTypes.Contains(adapter.ChannelType, StringComparer.OrdinalIgnoreCase);
+
+            if (!isAllowed)
+            {
+                continue;
+            }
+
+            if (await _resolver.IsChannelEnabledAsync(tenantId, adapter.ChannelType, cancellationToken))
+            {
+                candidates.Add(adapter);
+            }
+            else
+            {
+                unavailable.Add(adapter.ChannelType);
+            }
+        }
 
         var capable = candidates
             .Where(adapter => adapter.Capabilities.PhoneNumber.Acquisition is not PhoneNumberAcquisition.None)
@@ -265,9 +291,12 @@ internal sealed class ClaimRequirementsBuilder
         // An empty set must not reach the transaction: it reads as "every channel" (SPEC-041 L48).
         _logger.LogWarning(
             "The phone number is required, but no channel of the request can provide it; the authorization "
-            + "request is refused and no transaction is created. ClientId: {ClientId}, Channels: {Channels}",
+            + "request is refused and no transaction is created. ClientId: {ClientId}, TenantId: {TenantId}, "
+            + "Channels: {Channels}, channels not available to the tenant: {UnavailableChannels}",
             clientId,
-            string.Join(", ", candidates.Select(adapter => adapter.ChannelType)));
+            tenantId,
+            string.Join(", ", candidates.Select(adapter => adapter.ChannelType)),
+            string.Join(", ", unavailable));
 
         return Result<ClaimRequirementsDecision>.Failure(
             OidcErrorCodes.NoChannelForRequiredPhone,

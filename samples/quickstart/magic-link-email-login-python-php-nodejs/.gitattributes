@@ -1,0 +1,6 @@
+# GitHub shows one language per repository and filters search by it (language:). The clients in
+# the other languages stay in the repository but are left out of that count, so it reads as Python.
+clients/dotnet/** linguist-detectable=false
+clients/go/** linguist-detectable=false
+clients/node/** linguist-detectable=false
+clients/php/** linguist-detectable=false

@@ -227,7 +227,7 @@ internal sealed class PhoneNumberRequestBuilder
 
         var text = MessageTextRenderer.Render(
             template,
-            TransactionSlotValues.Of(source, template.Contract, outcomeMoment: null, MessageSurfaces.InChannel),
+            TransactionSlotValues.Of(source, template.Contract, outcomeMoment: null),
             snapshot.Locale,
             transaction.GetUiTimeZone(),
             _promptLocalizer,

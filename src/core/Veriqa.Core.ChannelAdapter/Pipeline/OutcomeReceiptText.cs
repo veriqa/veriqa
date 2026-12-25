@@ -36,8 +36,6 @@ public static class OutcomeReceiptText
     /// <param name="transaction">What the render point knows about the transaction the receipt reports;
     /// null when there is none. Its initiator context is taken as already filtered by the display
     /// decision of the transaction (SPEC-017 ICC-081).</param>
-    /// <param name="surface">Surface of the receipt address (<see cref="OutcomeReceiptSurfaces"/>); it
-    /// decides whether the identity of the channel account may be stated in the receipt.</param>
     /// <param name="localizer">Natural Key localizer (null — base language).</param>
     /// <param name="logger">Logger of the render warnings (null — none).</param>
     /// <returns>The receipt text, plain and localized.</returns>
@@ -50,13 +48,12 @@ public static class OutcomeReceiptText
         string? recipientTimeZone,
         DateTimeOffset? outcomeMoment,
         TransactionSlotSource? transaction,
-        string surface,
         IConfirmationPromptLocalizer? localizer,
         ILogger? logger)
     {
         ArgumentNullException.ThrowIfNull(template);
 
-        var values = TransactionSlotValues.Of(transaction, template.Contract, outcomeMoment, surface);
+        var values = TransactionSlotValues.Of(transaction, template.Contract, outcomeMoment);
 
         var text = MessageTextRenderer.Render(
             template,

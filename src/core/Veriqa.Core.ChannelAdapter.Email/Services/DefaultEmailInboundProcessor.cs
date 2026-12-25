@@ -14,6 +14,7 @@ using Veriqa.Core.ChannelAdapter.Email.Configuration;
 using Veriqa.Core.ChannelAdapter.Email.Constants;
 using Veriqa.Core.ChannelAdapter.Email.Domain;
 using Veriqa.Core.ChannelAdapter.Email.Enums;
+using Veriqa.Core.ChannelAdapter.MultiTenancy;
 using Veriqa.Core.ChannelAdapter.Pipeline;
 using Veriqa.Core.Configuration;
 using Veriqa.Core.TransactionEngine.Domain;
@@ -250,11 +251,20 @@ internal sealed class DefaultEmailInboundProcessor : IEmailInboundProcessor
         var normalization = ReadNormalization();
         var normalizedSender = EmailAddressHelper.Normalize(verifiedSender, normalization);
 
-        // The sender alias goes to Username → preferred_username, and only when the header actually carries
-        // one: with no alias the field keeps the verified local part instead of losing data (SPEC-016 §6.3).
-        // DisplayName → name stays the full verified address: name reads as an established fact next to
-        // email_verified, and the alias is not verified by SPF/DKIM/DMARC.
-        var senderDisplayName = ResolveSenderDisplayName(message, verifiedSender, normalization);
+        // name and preferred_username take what the Push sources of the transaction's owner name (SPEC-016 §6.3).
+        // The sender alias is a candidate only from the header of the verified address, after sanitization
+        // (EM-046, EM-047); a source without a value leaves its claim out. A transaction that could not be read
+        // states no owner, so the sources are those of the core level — the mail still confirms.
+        var ownerContext = tenantTxResult.IsSuccess
+            ? TransactionResolutionContext.For(tenantTxResult.Value)
+            : ResolutionContext.Core;
+        var names = await EmailIdentityNames.ResolveAsync(
+            _resolver,
+            ownerContext,
+            EmailMode.Push,
+            normalizedSender,
+            ResolveSenderDisplayName(message, verifiedSender, normalization),
+            cancellationToken);
 
         // Build a ChannelIdentitySnapshot from the verified sender (SPEC-016 §6.1, §6.3)
         var snapshot = new ChannelIdentitySnapshot
@@ -263,8 +273,8 @@ internal sealed class DefaultEmailInboundProcessor : IEmailInboundProcessor
             ChannelType = ChannelTypes.Email,
             IsBot = false,
             ChannelUserId = normalizedSender,
-            DisplayName = normalizedSender,
-            Username = senderDisplayName ?? EmailAddressHelper.GetLocalPart(normalizedSender),
+            DisplayName = names.DisplayName,
+            Username = names.Username,
             Email = normalizedSender,
             // Push proves control over the mailbox via the verified sender
             EmailVerified = true,

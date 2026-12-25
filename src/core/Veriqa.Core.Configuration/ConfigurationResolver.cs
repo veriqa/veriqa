@@ -452,12 +452,24 @@ internal sealed class ConfigurationResolver : IConfigurationResolver
     /// is NOT a failure of a source and is propagated as it is.
     /// </para>
     /// <para>
+    /// A key declaring <see cref="ConfigValueRejectionPolicy.RefuseResolution"/> never drops through on a
+    /// failure: a value it cannot use refuses the resolution, and a failed read is answered with the last
+    /// successful one — which may have found the level stating nothing — or refused when none is
+    /// remembered.
+    /// </para>
+    /// <para>
     /// A level ABOVE the core one answers nothing at all when the record it serves for this context was
     /// thrown out of the effective configuration by the walk of the snapshot (CFG-246): the record is
     /// gone as a whole, so every setting it stated — not only the one that was rejected — is resolved
-    /// without it, exactly as for a record that did not bind.
+    /// without it, exactly as for a record that did not bind. A key that refuses the resolution is read
+    /// from such a record all the same: a broken value of ANOTHER setting must not replace its own. At the
+    /// application level the record is the entry of an OIDC client, whose requests the auth server refuses
+    /// while the record is out; what is resolved without it serves a transaction begun before that.
     /// </para>
     /// </summary>
+    /// <exception cref="ConfigValueRejectedException">
+    /// The key refuses the resolution, and the level has no usable answer for it.
+    /// </exception>
     private async ValueTask<LayerValue<T>> GetLayerValueAsync<T>(
         ConfigKey<T> key,
         ConfigLevel level,
@@ -483,7 +495,12 @@ internal sealed class ConfigurationResolver : IConfigurationResolver
 
         // Asked before the level is read at all: a discarded record is absent from the effective
         // configuration, and a value read out of it would be a value of a record that no longer exists.
-        if (level != ConfigLevel.Core && _snapshot.IsRecordDiscarded(level, scope.Context))
+        // A discarded record of the application level also makes its OIDC client unavailable — the auth
+        // server refuses its requests — so the resolution without the record serves only a transaction
+        // the client began before the snapshot threw the entry out.
+        if (level != ConfigLevel.Core
+            && !key.RefusesResolution
+            && _snapshot.IsRecordDiscarded(level, scope.Context))
         {
             return LayerValue<T>.None;
         }
@@ -526,11 +543,20 @@ internal sealed class ConfigurationResolver : IConfigurationResolver
                 ReadLevelAsync,
                 cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        // A refusal of the key itself is not a failed read of the level: it leaves as it is, and the last
+        // successful read is neither served in its place nor changed by it.
+        catch (Exception ex) when (ex is not OperationCanceledException
+            && !(key.RefusesResolution && ex is ConfigValueRejectedException))
         {
             LogLevelFailure(key, level, ex);
 
-            return await _cache.GetLastGoodOrNoneAsync<T>(entryKey, key.IsSecret, cancellationToken);
+            if (!key.RefusesResolution)
+            {
+                return await _cache.GetLastGoodOrNoneAsync<T>(entryKey, key.IsSecret, cancellationToken);
+            }
+
+            return await _cache.GetLastReadAsync<T>(entryKey, key.IsSecret, cancellationToken)
+                ?? throw new ConfigValueRejectedException(key.Name, level);
         }
 
         if (rejected && refusesSubstitution)
@@ -561,7 +587,9 @@ internal sealed class ConfigurationResolver : IConfigurationResolver
             return overSilentRecord;
         }
 
-        if (layer.HasValue)
+        // "The level was read and states nothing" is worth remembering only for a key whose failed read
+        // must tell it apart from a level never read.
+        if (layer.HasValue || key.RefusesResolution)
         {
             await _cache.StoreLastGoodAsync(entryKey, key.IsSecret, layer, cancellationToken);
         }

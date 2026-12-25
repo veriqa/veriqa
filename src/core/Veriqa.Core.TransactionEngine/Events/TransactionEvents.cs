@@ -106,6 +106,13 @@ public sealed record TransactionClaimCompletionStepEvent : TransactionEvent
     /// Surface of the web step; null — the web step has not begun (always null on the phone step).
     /// </summary>
     public WebStepSurface? Surface { get; init; }
+
+    /// <summary>
+    /// Whether the answer that began the completion was taken only from the browser the identity was
+    /// attached from (<see cref="ChannelSubjectBinding.AnswerBrowserBound"/>): the sign-in goes on in that
+    /// browser, and no other page of the transaction leaves for the form of the missing claims.
+    /// </summary>
+    public required bool AnswerBrowserBound { get; init; }
 }
 
 /// <summary>

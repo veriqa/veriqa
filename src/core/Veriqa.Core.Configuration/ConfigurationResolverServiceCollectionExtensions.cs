@@ -130,6 +130,16 @@ public static class ConfigurationResolverServiceCollectionExtensions
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IHostedService, ConfigSnapshotDiagnosticsService>());
 
+        // The guard that keeps the last successfully loaded content of a configuration file in effect while
+        // a reload of the file fails (SPEC-012 §10.6). It is registered here because every composition of
+        // the core calls this registration, so a host gets it without a line of its own. The configuration
+        // is asked for rather than required: a container composed without one has no file to guard.
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IHostedService, ConfigurationFileLoadGuard>(
+                provider => new ConfigurationFileLoadGuard(
+                    provider.GetService<IConfiguration>(),
+                    provider.GetRequiredService<ILogger<ConfigurationFileLoadGuard>>())));
+
         // Applied LAST, so a replacement stated here wins over the defaults above unconditionally: the
         // builder is where the deployment states its answer, not where it adds a candidate.
         configure(new ConfigurationResolverBuilder(services));

@@ -17,8 +17,10 @@ public enum ConfigSnapshotFact
     ValueRejected = 0,
 
     /// <summary>
-    /// A record of the level did not bind and is therefore absent from the effective configuration —
-    /// everything it states is missing, not just one setting.
+    /// A record of the level cannot be applied as a whole, not just one setting of it. Either the record
+    /// is absent from the effective configuration — it did not bind, or the owner of the level left it out
+    /// for a rule of the record it breaks — or it is there but states a value the binder loses without
+    /// failing. The detail names which.
     /// </summary>
     RecordNotBound = 1,
 
@@ -88,10 +90,10 @@ public enum ConfigSnapshotFact
 /// setting's type to name, and the text the level holds may be a secret.
 /// </param>
 /// <param name="Detail">
-/// Rule the value broke (<see cref="ConfigSnapshotFact.ValueRejected"/>), the reason a record did
-/// not bind (<see cref="ConfigSnapshotFact.RecordNotBound"/>), the reason a stated value could not
-/// be read (<see cref="ConfigSnapshotFact.ValueUnreadable"/>) or what the level was looked at for
-/// (<see cref="ConfigSnapshotFact.SettingNotStated"/>).
+/// Rule the value broke (<see cref="ConfigSnapshotFact.ValueRejected"/>), the reason a record cannot be
+/// applied (<see cref="ConfigSnapshotFact.RecordNotBound"/>), the reason a
+/// stated value could not be read (<see cref="ConfigSnapshotFact.ValueUnreadable"/>) or what the level
+/// was looked at for (<see cref="ConfigSnapshotFact.SettingNotStated"/>).
 /// </param>
 /// <param name="CorrectAt">
 /// Where a correct value is stated, as the owner of the setting named it; null when the owner named

@@ -108,6 +108,22 @@ public sealed record ChannelCapabilities
         CompletionBehaviorAction.None;
 
     /// <summary>
+    /// The post-completion action the CORE level states for this channel where the configuration of
+    /// the core level names no entry for the channel in its per-channel map — as if the core section
+    /// carried <c>ActionByChannel: { &lt;channel type&gt;: &lt;action&gt; }</c> (SPEC-012 CFG-098).
+    /// <c>null</c> — the channel brings no such entry, and the plain action of the core level reaches
+    /// it as it reaches every other channel.
+    /// </summary>
+    /// <remarks>
+    /// It is the channel's step of the core level and nothing else: an entry the core configuration
+    /// states for the channel replaces it, and a level above the core overrides it with its plain
+    /// action as well as with an entry of its own — a level outranks the dimension (SPEC-012 CFG-236).
+    /// The default (<c>null</c>) is the safe value: an already compiled adapter that knows nothing
+    /// about this fact keeps the action it was resolved to before.
+    /// </remarks>
+    public CompletionBehaviorAction? CoreLevelCompletionBehaviorAction { get; init; }
+
+    /// <summary>
     /// The channel's sign-in can be started by a short code the core shows on its pages and the user
     /// sends to the bot. <c>null</c> — the sign-in is started by the link alone.
     /// </summary>

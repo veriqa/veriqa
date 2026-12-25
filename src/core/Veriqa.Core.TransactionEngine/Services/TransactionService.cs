@@ -525,10 +525,10 @@ internal sealed class TransactionService : ITransactionService
     /// <remarks>
     /// The terms are the creation parameters that decide what is being confirmed and how it is
     /// presented: the type and the allowed channels, the snapshot (the action type and the caller
-    /// values), the request-context container (the language and the <c>ui_config</c> record) and the
-    /// expectations about who confirms. A repeat that changed any of them is not a retry of the first
-    /// request but a different request wearing its key, and returning the first transaction would hand
-    /// the caller an operation about something else (SPEC-039 E30).
+    /// values), the request-context container (the language, the time zone, the <c>ui_config</c> record and
+    /// the login hint) and the expectations about who confirms. A repeat that changed any of them is not a
+    /// retry of the first request but a different request wearing its key, and returning the first
+    /// transaction would hand the caller an operation about something else (SPEC-039 E30).
     /// <para>
     /// Values are compared as strings, ordinally; a map matches when its keys and values match; and a
     /// value absent on both sides is a match. The two containers are read directly rather than through
@@ -550,8 +550,8 @@ internal sealed class TransactionService : ITransactionService
     /// side against a stated one would turn every honest repeat after the outcome into a conflict —
     /// while the repeat is owed the same transaction. The term is dropped exactly where its evidence
     /// is: on a terminal transaction, and only there. Every other term stays comparable, so a repeat
-    /// that changed the action, the values, the language, the time zone or the record is still a
-    /// conflict.
+    /// that changed the action, the values, the language, the time zone, the record or the login hint is
+    /// still a conflict.
     /// </para>
     /// </remarks>
     /// <param name="existing">Transaction found by the idempotency key.</param>
@@ -582,7 +582,8 @@ internal sealed class TransactionService : ITransactionService
 
         if (!SameText(existing.RequestContext?.UiLocale, request.RequestContext?.UiLocale)
             || !SameText(existing.RequestContext?.UiTimeZone, request.RequestContext?.UiTimeZone)
-            || !SameText(existing.RequestContext?.UiConfigCode, request.RequestContext?.UiConfigCode))
+            || !SameText(existing.RequestContext?.UiConfigCode, request.RequestContext?.UiConfigCode)
+            || !SameText(existing.RequestContext?.LoginHint, request.RequestContext?.LoginHint))
         {
             return false;
         }
@@ -847,6 +848,7 @@ internal sealed class TransactionService : ITransactionService
         // Store the channel data — the same instance whose JSON was measured above, or the frozen
         // snapshot of the transaction when the confirmation ends the claims completion
         transaction.ChannelIdentitySnapshot = confirmingIdentity;
+        MarkContinuedInLinkTab(transaction, confirmingIdentity);
 
         // Update the store
         var updated = await _store.UpdateAsync(transaction, previousToken, cancellationToken);
@@ -978,10 +980,16 @@ internal sealed class TransactionService : ITransactionService
 
         // No state transition here: the transaction keeps waiting. Only the snapshot, the binding of its
         // subject and the concurrency metadata move, so the metadata is refreshed the same way a
-        // transition would. A browser-bound answer, once set, is never cleared by a later delivery.
+        // transition would. A browser-bound answer, once set, is never cleared by a later delivery, and
+        // neither is the mark of a sign-in that went on in the tab of its letter — which this very write
+        // puts on when it is made for that tab (LinkTabContinuationScope).
         var answerBrowserBound = bindAnswerToBrowser || transaction.SubjectBinding?.AnswerBrowserBound == true;
         transaction.ChannelIdentitySnapshot = identity;
-        transaction.SubjectBinding = ChannelSubjectBinding.Of(identity, answerBrowserBound);
+        transaction.SubjectBinding = ChannelSubjectBinding.Of(identity, answerBrowserBound) with
+        {
+            ContinuedInLinkTab = LinkTabContinuationScope.Covers(transaction.Id)
+                || transaction.SubjectBinding?.ContinuedInLinkTab == true
+        };
         transaction.UpdatedAt = _timeProvider.GetUtcNow();
         transaction.ConcurrencyToken = Guid.NewGuid().ToString("N");
 
@@ -1118,6 +1126,28 @@ internal sealed class TransactionService : ITransactionService
         "The transaction is bound to another channel subject");
 
     /// <summary>
+    /// Puts the mark of a sign-in that went on in the tab of its letter (SPEC-016 EM-218) on the transaction
+    /// a confirmation is about to write, when the write is made for that tab
+    /// (<see cref="LinkTabContinuationScope"/>): the mark lives in the binding of the subject, so a binding is
+    /// written for the subject of the confirmation where none was written before. Outside the scope nothing
+    /// changes, and a mark already set stays.
+    /// </summary>
+    /// <param name="transaction">The transaction about to be written.</param>
+    /// <param name="confirmingIdentity">The snapshot the write confirms with — the subject of the binding.</param>
+    private static void MarkContinuedInLinkTab(Transaction transaction, ChannelIdentitySnapshot confirmingIdentity)
+    {
+        if (!LinkTabContinuationScope.Covers(transaction.Id))
+        {
+            return;
+        }
+
+        var binding = transaction.SubjectBinding
+            ?? ChannelSubjectBinding.Of(confirmingIdentity, answerBrowserBound: false);
+
+        transaction.SubjectBinding = binding with { ContinuedInLinkTab = true };
+    }
+
+    /// <summary>
     /// Answers a write of the sender's channel data that lost the concurrency token: when the winner
     /// bound the transaction to another subject, the sender is refused as that subject's rival rather
     /// than invited to retry — a retry would be refused anyway.
@@ -1189,6 +1219,7 @@ internal sealed class TransactionService : ITransactionService
             Items = items
         };
         transaction.StoredClaimValues = plan.StoredValues;
+        MarkContinuedInLinkTab(transaction, channelIdentity);
         transaction.UpdatedAt = now;
         transaction.ConcurrencyToken = Guid.NewGuid().ToString("N");
 
@@ -1637,6 +1668,7 @@ internal sealed class TransactionService : ITransactionService
                 OccurredAt = _timeProvider.GetUtcNow(),
                 Step = currentStep,
                 Surface = current.ClaimCompletion?.Surface,
+                AnswerBrowserBound = current.SubjectBinding is { AnswerBrowserBound: true },
                 Context = TransactionEventContext.FromTransaction(current)
             },
             cancellationToken);
@@ -1722,11 +1754,20 @@ internal sealed class TransactionService : ITransactionService
         // identity is written, and not at the surface that finalized the transaction: there are several
         // such surfaces (the channel, the core page) and the verdict must be one and the same wherever
         // the person pressed "yes". Computed BEFORE the transition, because the transition is what
-        // erases the expectations it reads. It refuses nothing: a verdict is not a gate (E43).
-        var matchedType = await _identityMatch.ComputeVerdictAsync(
+        // erases the expectations it reads. A verdict is not a gate (E43); the one refusal is a type
+        // compared with sub whose issued sub cannot be calculated (SPEC-046 L53, E37) — returned with
+        // the transaction unchanged, and the caller's compensation moves it to Failed.
+        var verdictResult = await _identityMatch.ComputeVerdictAsync(
             transaction,
             frozenResolvedIdentity,
             cancellationToken);
+
+        if (verdictResult.IsFailure)
+        {
+            return Result<Transaction>.Failure(verdictResult.Error);
+        }
+
+        var matchedType = verdictResult.Value;
 
         // Perform the Confirmed → Completed transition
         var transitionResult = TransactionStateMachine.TryTransition(transaction, TransactionState.Completed, _timeProvider.GetUtcNow());
@@ -1800,19 +1841,17 @@ internal sealed class TransactionService : ITransactionService
     /// the transaction took from the store is not written back.
     /// </summary>
     /// <remarks>
-    /// Nothing is saved without a registered store, without outcomes, or when the tenant of the transaction
-    /// is unknown because its resolution failed. The sign-in is already completed: a store that fails is
-    /// logged — the number of the records and the names of their claims, never a value — and the completion
-    /// stands (E62). <see cref="CancellationToken.None"/> — the save follows a committed write and is not
-    /// abandoned with the request.
+    /// Nothing is saved without a registered store or without outcomes. The sign-in is already completed: a
+    /// store that fails is logged — the number of the records and the names of their claims, never a
+    /// value — and the completion stands (E62). <see cref="CancellationToken.None"/> — the save follows a
+    /// committed write and is not abandoned with the request.
     /// </remarks>
     /// <param name="transaction">Transaction just written as Completed.</param>
     /// <returns>Task representing the completion of the operation.</returns>
     private async Task SaveCollectedClaimsAsync(Transaction transaction)
     {
         if (transaction.ClaimCompletion is not { Results.Count: > 0 } completion
-            || transaction.ChannelIdentitySnapshot is not { } snapshot
-            || transaction.HasFailedTenantResolution())
+            || transaction.ChannelIdentitySnapshot is not { } snapshot)
         {
             return;
         }

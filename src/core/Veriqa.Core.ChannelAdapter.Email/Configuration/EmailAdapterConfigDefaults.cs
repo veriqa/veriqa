@@ -25,6 +25,36 @@ internal static class EmailAdapterConfigDefaults
     public static readonly IReadOnlyList<EmailPullMethod> DefaultPullMethods = [EmailPullMethod.MagicLink];
 
     /// <summary>
+    /// Default source of <c>name</c> of a Push sign-in — the display name of the sender, the name the user
+    /// gave the mailbox.
+    /// </summary>
+    public const EmailClaimSource DefaultPushNameSource = EmailClaimSource.SenderName;
+
+    /// <summary>
+    /// Default source of <c>preferred_username</c> of a Push sign-in — the part of the address before the
+    /// <c>@</c>.
+    /// </summary>
+    public const EmailClaimSource DefaultPushPreferredUsernameSource = EmailClaimSource.LocalPart;
+
+    /// <summary>
+    /// Default source of <c>name</c> of a Pull sign-in — the whole address, what Pull issued before the
+    /// source could be set: a Pull sign-in has no mail from the user to take a name from.
+    /// </summary>
+    public const EmailClaimSource DefaultPullNameSource = EmailClaimSource.Email;
+
+    /// <summary>
+    /// Default source of <c>preferred_username</c> of a Pull sign-in — the part of the address before the
+    /// <c>@</c>, what Pull issued before the source could be set.
+    /// </summary>
+    public const EmailClaimSource DefaultPullPreferredUsernameSource = EmailClaimSource.LocalPart;
+
+    /// <summary>
+    /// Default of whether the tab of a link of a sign-in letter goes on with the sign-in — never: the tab sends
+    /// the user back to the sign-in window, what every deployment did before the setting existed.
+    /// </summary>
+    public const EmailLinkTabContinuation DefaultLinkTabContinuation = EmailLinkTabContinuation.Never;
+
+    /// <summary>
     /// Default number of attempts at entering one code of a sign-in mail — the number the code of the claims
     /// completion ships with (SPEC-041 E61).
     /// </summary>

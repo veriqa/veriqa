@@ -15,7 +15,7 @@ namespace Veriqa.Core.AuthServer.Endpoints;
 /// Provides a fallback for clients without WebSocket support (SPEC-007 §5.4).
 /// Returns a safe public subset of the transaction state:
 /// state, channel_type, ttl_seconds, reason_code, awaiting_web_confirmation, answer_browser_bound, awaiting_answer_in_channel,
-/// authorization_code_issued, claim_completion.
+/// authorization_code_issued, claim_completion, continued_in_link_tab.
 /// </summary>
 public static class TransactionStatusEndpoint
 {
@@ -135,10 +135,11 @@ public static class TransactionStatusEndpoint
             awaiting_web_confirmation = transaction.IsAwaitingWebConfirmation(),
 
             // Whether that question takes its answer from one browser only — the one the channel identity
-            // was attached from, where the question is already open. A page following the transaction
-            // then stays where it is: the question would refuse it. The same fact the hub sends with the
-            // status, so polling and the hub cannot disagree.
-            answer_browser_bound = transaction.IsAwaitingWebConfirmation()
+            // was attached from, where the question is already open, and where the form of the missing
+            // claims opens after the "Yes". A page following the transaction then stays where it is: the
+            // question page would refuse it. The same fact the hub sends with either status, so polling
+            // and the hub cannot disagree.
+            answer_browser_bound = (transaction.IsAwaitingWebConfirmation() || transaction.IsCompletingClaims())
                 && transaction.SubjectBinding is { AnswerBrowserBound: true },
 
             // Whether the answer is awaited in the channel: a sender has entered the sign-in, and neither the
@@ -160,7 +161,13 @@ public static class TransactionStatusEndpoint
             // current step of the claims completion and the surface of the web step. Null outside the
             // completion, and once every missing claim has an outcome while Confirm is not written
             // yet. Names of the steps only — never a claim value (SPEC-007 UI-095).
-            claim_completion = BuildClaimCompletionStatus(transaction)
+            claim_completion = BuildClaimCompletionStatus(transaction),
+
+            // Whether the sign-in went on in the tab the link of its letter was opened in (SPEC-016 EM-218):
+            // that tab goes to the callback, so a page following the transaction stays where it is. The same
+            // fact the hub sends with every status, so polling and the hub cannot disagree; it carries nothing
+            // about the user (SPEC-007 UI-095).
+            continued_in_link_tab = transaction.SubjectBinding is { ContinuedInLinkTab: true }
         };
     }
 

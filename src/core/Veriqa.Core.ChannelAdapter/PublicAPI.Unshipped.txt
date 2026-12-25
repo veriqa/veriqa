@@ -177,7 +177,7 @@ Veriqa.Core.ChannelAdapter.Pipeline.ConfirmationPromptRecipient.Equals(Veriqa.Co
 Veriqa.Core.ChannelAdapter.Pipeline.ConfirmationPromptRecipient.Identity.get -> Veriqa.Core.TransactionEngine.Domain.ChannelIdentitySnapshot?
 Veriqa.Core.ChannelAdapter.Pipeline.ConfirmationPromptRecipient.Identity.init -> void
 Veriqa.Core.ChannelAdapter.Pipeline.IConfirmationPromptContextFactory
-Veriqa.Core.ChannelAdapter.Pipeline.IConfirmationPromptContextFactory.CreateAsync(Veriqa.Core.TransactionEngine.Domain.Transaction! transaction, Veriqa.Core.ChannelAdapter.Pipeline.ConfirmationPromptRecipient! recipient, string? recipientLocale, string! surface, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Veriqa.Core.ChannelAdapter.Domain.ConfirmationPromptContext!>!
+Veriqa.Core.ChannelAdapter.Pipeline.IConfirmationPromptContextFactory.CreateAsync(Veriqa.Core.TransactionEngine.Domain.Transaction! transaction, Veriqa.Core.ChannelAdapter.Pipeline.ConfirmationPromptRecipient! recipient, string? recipientLocale, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Veriqa.Core.ChannelAdapter.Domain.ConfirmationPromptContext!>!
 Veriqa.Core.ChannelAdapter.Pipeline.IConfirmationPromptLocalizer
 Veriqa.Core.ChannelAdapter.Pipeline.IConfirmationPromptLocalizer.AvailableLocales.get -> System.Collections.Generic.IReadOnlySet<string!>!
 Veriqa.Core.ChannelAdapter.Pipeline.IConfirmationPromptLocalizer.IsKnownKey(string! naturalKey) -> bool
@@ -454,7 +454,7 @@ static Veriqa.Core.ChannelAdapter.Pipeline.NaturalKeyContext.BaseTextOf(string! 
 static Veriqa.Core.ChannelAdapter.Pipeline.OutcomeReceiptAddress.operator !=(Veriqa.Core.ChannelAdapter.Pipeline.OutcomeReceiptAddress left, Veriqa.Core.ChannelAdapter.Pipeline.OutcomeReceiptAddress right) -> bool
 static Veriqa.Core.ChannelAdapter.Pipeline.OutcomeReceiptAddress.operator ==(Veriqa.Core.ChannelAdapter.Pipeline.OutcomeReceiptAddress left, Veriqa.Core.ChannelAdapter.Pipeline.OutcomeReceiptAddress right) -> bool
 static Veriqa.Core.ChannelAdapter.Pipeline.OutcomeReceiptSurfaces.ForChannel(Veriqa.Core.ChannelAdapter.Abstractions.IChannelAdapter! adapter) -> string!
-static Veriqa.Core.ChannelAdapter.Pipeline.OutcomeReceiptText.Render(Veriqa.Core.ChannelAdapter.Pipeline.ResolvedMessage! template, string? recipientLocale, string? recipientTimeZone, System.DateTimeOffset? outcomeMoment, Veriqa.Core.ChannelAdapter.Pipeline.TransactionSlotSource? transaction, string! surface, Veriqa.Core.ChannelAdapter.Pipeline.IConfirmationPromptLocalizer? localizer, Microsoft.Extensions.Logging.ILogger? logger) -> string!
+static Veriqa.Core.ChannelAdapter.Pipeline.OutcomeReceiptText.Render(Veriqa.Core.ChannelAdapter.Pipeline.ResolvedMessage! template, string? recipientLocale, string? recipientTimeZone, System.DateTimeOffset? outcomeMoment, Veriqa.Core.ChannelAdapter.Pipeline.TransactionSlotSource? transaction, Veriqa.Core.ChannelAdapter.Pipeline.IConfirmationPromptLocalizer? localizer, Microsoft.Extensions.Logging.ILogger? logger) -> string!
 static Veriqa.Core.ChannelAdapter.Pipeline.RenderedMessageText.operator !=(Veriqa.Core.ChannelAdapter.Pipeline.RenderedMessageText? left, Veriqa.Core.ChannelAdapter.Pipeline.RenderedMessageText? right) -> bool
 static Veriqa.Core.ChannelAdapter.Pipeline.RenderedMessageText.operator ==(Veriqa.Core.ChannelAdapter.Pipeline.RenderedMessageText? left, Veriqa.Core.ChannelAdapter.Pipeline.RenderedMessageText? right) -> bool
 static Veriqa.Core.ChannelAdapter.Pipeline.ResolvedMessage.operator !=(Veriqa.Core.ChannelAdapter.Pipeline.ResolvedMessage? left, Veriqa.Core.ChannelAdapter.Pipeline.ResolvedMessage? right) -> bool
@@ -513,8 +513,6 @@ Veriqa.Core.ChannelAdapter.Pipeline.TransactionSlotSource.Equals(Veriqa.Core.Cha
 Veriqa.Core.ChannelAdapter.Pipeline.TransactionSlotSource.InitiatorContext.get -> Veriqa.Core.TransactionEngine.Domain.InitiatorContextSnapshot?
 Veriqa.Core.ChannelAdapter.Pipeline.TransactionSlotSource.InitiatorContext.init -> void
 Veriqa.Core.ChannelAdapter.Pipeline.TransactionSlotSource.TransactionSlotSource() -> void
-Veriqa.Core.ChannelAdapter.Pipeline.TransactionSlotSource.TransactionType.get -> string?
-Veriqa.Core.ChannelAdapter.Pipeline.TransactionSlotSource.TransactionType.init -> void
 Veriqa.Core.ChannelAdapter.Pipeline.TransactionSlotSource.WithoutCallerValues() -> Veriqa.Core.ChannelAdapter.Pipeline.TransactionSlotSource!
 override Veriqa.Core.ChannelAdapter.Pipeline.TransactionSlotSource.Equals(object? obj) -> bool
 override Veriqa.Core.ChannelAdapter.Pipeline.TransactionSlotSource.GetHashCode() -> int

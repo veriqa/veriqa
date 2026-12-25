@@ -1,27 +1,34 @@
 // Copyright (c) Dmitrii Erusov
 // SPDX-License-Identifier: MPL-2.0
 
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Veriqa.Core.AuthServer.Constants;
 
 namespace Veriqa.Core.AuthServer.Configuration;
 
 /// <summary>
-/// PostConfigure for the OIDC client options: normalization plus, on a configuration reload,
-/// per-entry rejection of broken clients (SPEC-012 CFG-210).
+/// PostConfigure for the OIDC client options: normalization plus per-entry rejection of broken clients
+/// (SPEC-012 CFG-210).
 /// <para>
 /// Normalization fills null collections with empty lists before validation runs — that part is the
 /// job of IPostConfigureOptions rather than IValidateOptions.
 /// </para>
 /// <para>
-/// Rejection has exactly one mode of operation: a RELOAD of a watched configuration source. At
-/// startup nothing is dropped — a broken entry reaches the validator, fails and stops the process,
-/// because a deployment that cannot describe its own clients must not start. Once the application is
-/// running, the same broken entry may not take its neighbours down with it: it is removed from the
-/// effective set and reported, so an operator sees a disabled client instead of a host that silently
-/// lives on the previous snapshot.
+/// Rejection runs every time the options are built — at startup and after every reload of a watched
+/// configuration source — and has one outcome in both: an entry that breaks a per-entry rule is removed
+/// from the effective set, its client is unavailable (refused like an unknown client, SPEC-002 §8.3) until
+/// the entry is fixed, and the host and the neighbouring clients keep working. Which entries go is decided
+/// by <see cref="OidcClientValidationRules.RejectedEntries"/>, the same decision the snapshot report takes to
+/// name them, so this step writes no line of its own: the options are built more than once per snapshot
+/// (the startup value and the monitor), and the report names each entry once. A set every entry of which
+/// is broken is left whole, and the validator refuses it.
+/// </para>
+/// <para>
+/// Only an entry the clients section STATES is dropped — one whose ClientId a raw entry of the section
+/// names, an entry stating none included. A client a host adds in code has no entry to fix and no entry
+/// the report could name: dropped, it would vanish without a line, and the cleanup of removed clients would
+/// take it for one and delete its record with its tokens. Such a client breaking a rule stays in the set,
+/// and the validator refuses the set — the host does not start, or a reload keeps the last valid snapshot.
 /// </para>
 /// <para>
 /// Whether this step runs at startup or on a reload, it acts only on the entries the binder BUILT —
@@ -35,40 +42,33 @@ namespace Veriqa.Core.AuthServer.Configuration;
 public sealed class OidcClientsOptionsPostConfigure : IPostConfigureOptions<OidcClientsOptions>
 {
     /// <summary>
-    /// Application lifetime — the only signal separating startup from a later reload.
-    /// </summary>
-    private readonly IHostApplicationLifetime _lifetime;
-
-    /// <summary>
-    /// Logger of rejected client entries.
-    /// </summary>
-    private readonly ILogger<OidcClientsOptionsPostConfigure> _logger;
-
-    /// <summary>
     /// The claims catalog section — the source of the core catalog of scopes and claims an entry is
-    /// judged against on a reload, exactly as the validator judges it at startup.
+    /// judged against, exactly as the validator judges it.
     /// </summary>
     private readonly IOptions<ScopesClaimsOptions> _scopesClaims;
 
     /// <summary>
+    /// The configuration instance the clients section is bound from: the raw entries tell an entry the
+    /// section states from a client added in code.
+    /// </summary>
+    private readonly IConfiguration _configuration;
+
+    /// <summary>
     /// Creates the post-configure step.
     /// </summary>
-    /// <param name="lifetime">Application lifetime (startup vs reload).</param>
-    /// <param name="logger">Logger of rejected client entries.</param>
+    /// <param name="configuration">
+    /// The configuration instance the clients section is bound from (supplied at registration).
+    /// </param>
     /// <param name="scopesClaims">The claims catalog section holding the core catalog of scopes and claims.</param>
-    public OidcClientsOptionsPostConfigure(
-        IHostApplicationLifetime lifetime,
-        ILogger<OidcClientsOptionsPostConfigure> logger,
-        IOptions<ScopesClaimsOptions> scopesClaims)
+    public OidcClientsOptionsPostConfigure(IConfiguration configuration, IOptions<ScopesClaimsOptions> scopesClaims)
     {
-        _lifetime = lifetime;
-        _logger = logger;
+        _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _scopesClaims = scopesClaims ?? throw new ArgumentNullException(nameof(scopesClaims));
     }
 
     /// <summary>
-    /// Normalizes the options (null collections become empty lists) and, on a reload, drops the
-    /// client entries that break the per-entry rules.
+    /// Normalizes the options (null collections become empty lists) and drops the client entries of the
+    /// section that break the per-entry rules.
     /// </summary>
     /// <param name="name">Named options instance name.</param>
     /// <param name="options">Options instance to normalize.</param>
@@ -79,21 +79,45 @@ public sealed class OidcClientsOptionsPostConfigure : IPostConfigureOptions<Oidc
 
         foreach (var client in options.Clients)
         {
-            // Normalize the nested lists for each client
-            client.AllowedRedirectUris ??= [];
-            client.AllowedScopes ??= [];
-
-            ExpandCompatibilityProfile(client);
+            Normalize(client);
         }
 
-        // ApplicationStarted is signalled once the host has started, so an options instance built
-        // after that point comes from a reload of a watched configuration source.
-        if (!_lifetime.ApplicationStarted.IsCancellationRequested)
+        var rejected = OidcClientValidationRules.RejectedEntries(options.Clients, _scopesClaims.Value.Scopes);
+
+        if (rejected.Count is 0)
         {
             return;
         }
 
-        RejectBrokenClients(options);
+        // A raw entry stating no ClientId binds to an empty one, so the two are compared as such.
+        var stated = _configuration
+            .GetSection(OidcClientsOptions.SectionName)
+            .GetSection(nameof(OidcClientsOptions.Clients))
+            .GetChildren()
+            .Select(entry => entry[nameof(OidcClientOptions.ClientId)] ?? string.Empty)
+            .ToHashSet(StringComparer.Ordinal);
+
+        var dropped = rejected
+            .Select(entry => entry.Client)
+            .Where(client => stated.Contains(client.ClientId))
+            .ToHashSet();
+
+        options.Clients = [.. options.Clients.Where(client => !dropped.Contains(client))];
+    }
+
+    /// <summary>
+    /// Normalizes one client entry in place: null lists become empty ones and the compatibility profile is
+    /// expanded. Shared with the snapshot report, which judges the raw entries it binds one by one against
+    /// the same rules and has to see them exactly as this step leaves them.
+    /// </summary>
+    /// <param name="client">Client entry to normalize in place.</param>
+    internal static void Normalize(OidcClientOptions client)
+    {
+        // Normalize the nested lists for each client
+        client.AllowedRedirectUris ??= [];
+        client.AllowedScopes ??= [];
+
+        ExpandCompatibilityProfile(client);
     }
 
     /// <summary>
@@ -108,7 +132,7 @@ public sealed class OidcClientsOptionsPostConfigure : IPostConfigureOptions<Oidc
     /// entry and expands the profile itself through the same <see cref="ClientCompatibilityProfiles.Expand"/>,
     /// and the quirk handlers read that key through the resolver. The step is idempotent: post-configure
     /// runs again on every configuration reload, and a union through a set cannot accumulate duplicates.
-    /// An unknown name expands to nothing and is reported by the validator, which runs after this.
+    /// An unknown name expands to nothing and breaks a rule of the entry, judged right after this.
     /// </remarks>
     private static void ExpandCompatibilityProfile(OidcClientOptions client)
     {
@@ -123,62 +147,11 @@ public sealed class OidcClientsOptionsPostConfigure : IPostConfigureOptions<Oidc
             return;
         }
 
-        // Ordinal, like the registries: a differently-cased spelling is not the same key, and the
-        // validator reports it instead of this step merging it away.
+        // Ordinal, like the registries: a differently-cased spelling is not the same key, and a rule of
+        // the entry refuses it instead of this step merging it away.
         var effective = new HashSet<string>(client.CompatibilityQuirks ?? [], StringComparer.Ordinal);
         effective.UnionWith(fromProfile);
 
         client.CompatibilityQuirks = [.. effective];
-    }
-
-    /// <summary>
-    /// Removes the client entries that break the per-entry rules, reporting each removal once with all
-    /// of its reasons. Leaves the entries in place when that would empty a non-empty set: the effective
-    /// set of clients would then be useless anyway, and it is better for the validator to fail so the
-    /// host keeps serving the last valid snapshot.
-    /// </summary>
-    private void RejectBrokenClients(OidcClientsOptions options)
-    {
-        var kept = new List<OidcClientOptions>(options.Clients.Count);
-        var rejected = new List<(OidcClientOptions Client, IReadOnlyList<string> Failures)>();
-        var scopeCatalog = _scopesClaims.Value.Scopes;
-
-        for (var i = 0; i < options.Clients.Count; i++)
-        {
-            var client = options.Clients[i];
-            var failures = OidcClientValidationRules.Collect(client, i, scopeCatalog);
-
-            if (failures.Count is 0)
-            {
-                kept.Add(client);
-            }
-            else
-            {
-                rejected.Add((client, failures));
-            }
-        }
-
-        if (rejected.Count is 0)
-        {
-            return;
-        }
-
-        if (kept.Count is 0)
-        {
-            // Every entry is broken. Dropping them all would leave the host with an empty — and
-            // therefore unusable — client set while reporting success. Keeping them makes the
-            // validator fail, and OidcClientsOptionsAccessor then serves the last valid snapshot.
-            return;
-        }
-
-        foreach (var (client, failures) in rejected)
-        {
-            _logger.LogWarning(
-                "OIDC client '{ClientId}' was dropped from the effective configuration after a reload: {Failures}",
-                client.ClientId,
-                string.Join(" ", failures));
-        }
-
-        options.Clients = kept;
     }
 }

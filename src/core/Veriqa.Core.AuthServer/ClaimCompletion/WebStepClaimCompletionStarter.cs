@@ -11,6 +11,7 @@ using Veriqa.Core.ChannelAdapter.Constants;
 using Veriqa.Core.ChannelAdapter.Domain;
 using Veriqa.Core.ChannelAdapter.MultiTenancy;
 using Veriqa.Core.ChannelAdapter.Pipeline;
+using Veriqa.Core.ChannelAdapter.UI;
 using Veriqa.Core.Configuration;
 using Veriqa.Core.Contracts;
 using Veriqa.Core.TransactionEngine.Domain;
@@ -22,7 +23,8 @@ using Veriqa.Core.TransactionEngine.Store;
 namespace Veriqa.Core.AuthServer.ClaimCompletion;
 
 /// <summary>
-/// Starts the web step of the claims completion (SPEC-041 L53) — the one place its surface is chosen: by the
+/// Starts the web step of the claims completion (SPEC-041 L53) — the one place its surface is chosen: by
+/// whether the sign-in was continued in the tab of the mail link, which shows the form itself, by the
 /// setting <see cref="AuthServerConfigKeys.ClaimCompletionFormSurface"/>, by whether the sign-in was confirmed
 /// on the confirmation page of the mail, by whether the channel account has an identifier to be shown by
 /// (<see cref="ClaimCompletionAccountIdentifier"/>) and by whether a link button can be sent into the chat.
@@ -161,11 +163,28 @@ internal sealed class WebStepClaimCompletionStarter : IClaimCompletionStepStarte
     /// </remarks>
     public async Task StartAsync(Transaction transaction, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        // A sign-in started by a device has no browser that started it, so the setting — a choice between that
+        // browser and the device that confirmed the sign-in — has nothing to choose from.
+        if (CoreQuestionPage.IsDeviceSignIn(transaction))
+        {
+            await StartOnPhoneAsync(transaction, cancellationToken);
+            return;
+        }
+
+        // SPEC-041 L53, SPEC-016 EM-218: a sign-in continued in the tab of the mail link has left the mail page
+        // for the callback, and that tab is both the browser that started the sign-in and the one that
+        // confirmed it. Every value of the setting names it, so there is nothing to choose.
+        if (transaction.SubjectBinding is { ContinuedInLinkTab: true })
+        {
+            await WriteSurfaceAsync(transaction.Id, WebStepSurface.InitiatingPage, cancellationToken);
+            return;
+        }
+
         // SPEC-041 L53: the setting names a target; the target of the device that confirmed the sign-in is
         // the confirmation page of the mail when the sign-in was confirmed there, otherwise the link button,
         // and when the link cannot be sent the setting decides between the sign-in page and no surface at all.
-        ArgumentNullException.ThrowIfNull(transaction);
-
         var snapshot = transaction.ChannelIdentitySnapshot;
         using var resolutionScope = new ConfigResolutionScope(TransactionResolutionContext.For(transaction));
 
@@ -218,6 +237,62 @@ internal sealed class WebStepClaimCompletionStarter : IClaimCompletionStepStarte
 
         await WriteSurfaceAsync(transaction.Id, WebStepSurface.InitiatingPage, cancellationToken);
     }
+
+    /// <summary>
+    /// Starts the web step of a sign-in started by a device (RFC 8628): the form is shown on the phone the
+    /// sign-in is confirmed on, whatever the setting of the surface says — the device shows no pages of the
+    /// core. The mail page that confirmed the sign-in shows the form itself; the question page of the core
+    /// does where the "Yes" was given on it, and so does the page left open on the phone where no link can be
+    /// sent into the chat — both are stated as the sign-in page, whose role the question page plays here.
+    /// Otherwise the sign-in was confirmed in the chat, and the link goes there.
+    /// </summary>
+    /// <remarks>
+    /// A link that was not delivered ends the step as the strict setting does (SPEC-041 L53): the form token
+    /// is written once, so no other page could open the form after it.
+    /// </remarks>
+    /// <param name="transaction">Transaction in the web step.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The completed start.</returns>
+    private async Task StartOnPhoneAsync(Transaction transaction, CancellationToken cancellationToken)
+    {
+        var snapshot = transaction.ChannelIdentitySnapshot;
+
+        if (await IsConfirmedOnMailPageAsync(transaction, snapshot, cancellationToken))
+        {
+            await WriteSurfaceAsync(transaction.Id, WebStepSurface.CrossDevicePage, cancellationToken);
+            return;
+        }
+
+        using var resolutionScope = new ConfigResolutionScope(TransactionResolutionContext.For(transaction));
+
+        if (snapshot is not null
+            && !await IsConfirmedOnQuestionPageAsync(transaction, snapshot, cancellationToken)
+            && await LinkBaseAsync(snapshot, resolutionScope, cancellationToken) is { } linkBase)
+        {
+            await StartLinkAsync(
+                transaction, snapshot, linkBase, ClaimFormSurface.CrossDevicePageOnly, cancellationToken);
+            return;
+        }
+
+        await WriteSurfaceAsync(transaction.Id, WebStepSurface.InitiatingPage, cancellationToken);
+    }
+
+    /// <summary>
+    /// Whether the "Yes" was given on the question page of the core: the effective confirmation surface of the
+    /// channel of the snapshot is the web page. An adapter that is not registered leaves nothing to resolve the
+    /// surface by, and no chat to send a link into either.
+    /// </summary>
+    /// <param name="transaction">Transaction in the web step — the context the surface is resolved for.</param>
+    /// <param name="snapshot">Channel snapshot of the transaction.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>true — the question page is in front of the user.</returns>
+    private async Task<bool> IsConfirmedOnQuestionPageAsync(
+        Transaction transaction,
+        ChannelIdentitySnapshot snapshot,
+        CancellationToken cancellationToken) =>
+        ChannelWebhookPipeline.FindAdapter(_adapters, snapshot.ChannelType) is { } adapter
+        && await _surfaceResolver.ResolveEffectiveSurfaceAsync(transaction, adapter, cancellationToken)
+            is ConfirmationSurface.OnWebPage;
 
     /// <summary>
     /// The target the setting names for a web step (SPEC-041 L53) — before the question of whether a link can
@@ -426,7 +501,7 @@ internal sealed class WebStepClaimCompletionStarter : IClaimCompletionStepStarte
 
             var text = MessageTextRenderer.Render(
                 template,
-                TransactionSlotValues.Of(source, template.Contract, outcomeMoment: null, MessageSurfaces.InChannel),
+                TransactionSlotValues.Of(source, template.Contract, outcomeMoment: null),
                 snapshot.Locale ?? transaction.GetUiLocale(),
                 transaction.GetUiTimeZone(),
                 _promptLocalizer,
@@ -507,6 +582,7 @@ internal sealed class WebStepClaimCompletionStarter : IClaimCompletionStepStarte
                 OccurredAt = _timeProvider.GetUtcNow(),
                 Step = step,
                 Surface = current.ClaimCompletion?.Surface,
+                AnswerBrowserBound = current.SubjectBinding is { AnswerBrowserBound: true },
                 Context = TransactionEventContext.FromTransaction(current)
             },
             CancellationToken.None);

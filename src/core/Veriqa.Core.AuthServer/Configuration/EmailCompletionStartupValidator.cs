@@ -16,8 +16,10 @@ namespace Veriqa.Core.AuthServer.Configuration;
 /// core level or a client entry raises the email above <c>IfAvailable</c> while no method of the effective
 /// list is available on the page of the initiating device — the surface every web step can fall back to.
 /// Such a requirement could never be enforced, and it would be lowered to <c>IfAvailable</c> on every
-/// sign-in without a word; the start is refused instead, naming the list and why each of its methods is
-/// unavailable.
+/// sign-in without a word. For the core level — the global section — the start is refused instead, naming
+/// the list and why each of its methods is unavailable. For a client entry the start goes on, as it does
+/// after a reload: one Warning per client names the same, and the requirement is lowered on each
+/// authorization request.
 /// <para>
 /// The list is the value of <see cref="ClaimCompletionConfigKeys.EmailMethods"/> the resolver gives: in the
 /// core context for the core level, and in the context of the <c>client_id</c> of an entry, without a
@@ -59,17 +61,24 @@ internal sealed class EmailCompletionStartupValidator : IHostedLifecycleService
     private readonly IConfiguration _configuration;
 
     /// <summary>
+    /// Logger of the client entries whose requirement cannot be enforced.
+    /// </summary>
+    private readonly ILogger<EmailCompletionStartupValidator> _logger;
+
+    /// <summary>
     /// Creates the startup check.
     /// </summary>
     /// <param name="settings">Reading of the configured claim levels.</param>
     /// <param name="availability">Judgement of the ways of obtaining the email.</param>
     /// <param name="clientsOptions">Client entries of the deployment.</param>
     /// <param name="configuration">Application configuration of the host.</param>
+    /// <param name="logger">Logger of the client entries whose requirement cannot be enforced.</param>
     public EmailCompletionStartupValidator(
         ClaimRequirementSettings settings,
         EmailCompletionAvailability availability,
         IOptions<OidcClientsOptions> clientsOptions,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        ILogger<EmailCompletionStartupValidator> logger)
     {
         ArgumentNullException.ThrowIfNull(clientsOptions);
 
@@ -77,20 +86,24 @@ internal sealed class EmailCompletionStartupValidator : IHostedLifecycleService
         _availability = availability ?? throw new ArgumentNullException(nameof(availability));
         _clientsOptions = clientsOptions.Value;
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
     /// <summary>
-    /// Refuses the start when an empty list of methods is written, or when the email is required where no
-    /// method of its list is available on the page of the initiating device.
+    /// Refuses the start when an empty list of methods is written in the global section, or when the core
+    /// level requires the email where no method of its list is available on the page of the initiating
+    /// device; reports every client entry that does the same.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A task.</returns>
-    /// <exception cref="InvalidOperationException">The configuration breaks one of the two rules.</exception>
+    /// <exception cref="InvalidOperationException">The global section breaks one of the two rules.</exception>
     public async Task StartingAsync(CancellationToken cancellationToken)
     {
         // The method refuses a written empty list first, then judges the core level, and only when the core
         // level is fine every client entry: a client list is a narrowing of the core one, so a core level
         // with no available method leaves none to any client either, and one refusal names its one source.
+        // An empty list written in a client entry is not judged here: it is a lost value of the entry
+        // (OidcClientValidationRules.LostValueFailures), which makes the client unavailable.
 
         EnsureNoEmptyListIsWritten();
 
@@ -105,8 +118,6 @@ internal sealed class EmailCompletionStartupValidator : IHostedLifecycleService
                 capabilities));
         }
 
-        var refusals = new List<string>();
-
         foreach (var client in _clientsOptions.Clients)
         {
             if (string.IsNullOrEmpty(client.ClientId))
@@ -118,18 +129,20 @@ internal sealed class EmailCompletionStartupValidator : IHostedLifecycleService
 
             if (await UnavailableListAsync(context, capabilities, cancellationToken) is { } clientList)
             {
-                refusals.Add(Message(
-                    $"the client '{client.ClientId}'",
-                    $"{ClaimCompletionConfigKeys.CoreEmailMethodsAddress} narrowed by "
-                    + $"'{ClaimCompletionConfigKeys.EmailMethodsRecordMember}' of its entry in {ClientsAddress}",
-                    clientList,
-                    capabilities));
+                // A client entry stops nothing at the start, exactly as after a reload: the requirement is
+                // lowered on each authorization request, and this line is what tells the operator why.
+                _logger.LogWarning(
+                    "{Unenforceable} Until then the requirement of client {ClientId} is lowered to {Level} on "
+                    + "each authorization request",
+                    Message(
+                        $"the client '{client.ClientId}'",
+                        $"{ClaimCompletionConfigKeys.CoreEmailMethodsAddress} narrowed by "
+                        + $"'{ClaimCompletionConfigKeys.EmailMethodsRecordMember}' of its entry in {ClientsAddress}",
+                        clientList,
+                        capabilities),
+                    client.ClientId,
+                    nameof(ClaimRequirementLevel.IfAvailable));
             }
-        }
-
-        if (refusals.Count > 0)
-        {
-            throw new InvalidOperationException(string.Join(Environment.NewLine, refusals));
         }
     }
 
@@ -175,7 +188,7 @@ internal sealed class EmailCompletionStartupValidator : IHostedLifecycleService
         $"{OidcClientsOptions.SectionName}{ConfigNode.PathSeparator}{nameof(OidcClientsOptions.Clients)}";
 
     /// <summary>
-    /// Refuses a list of methods written as an empty array in the global section or in a client entry.
+    /// Refuses a list of methods written as an empty array in the global section.
     /// </summary>
     /// <remarks>
     /// The configuration of the platform keeps an empty JSON array as a key WITHOUT a value, which a read
@@ -189,43 +202,17 @@ internal sealed class EmailCompletionStartupValidator : IHostedLifecycleService
         var address = ClaimCompletionConfigKeys.CoreEmailMethodsAddress;
         var separator = address.LastIndexOf(ConfigNode.PathSeparator);
 
-        var written = new List<string>();
-
-        if (StatesEmptyList(_configuration.GetSection(address[..separator]), address[(separator + 1)..]))
-        {
-            written.Add(address);
-        }
-
-        foreach (var client in _configuration.GetSection(ClientsAddress).GetChildren())
-        {
-            if (StatesEmptyList(client, ClaimCompletionConfigKeys.EmailMethodsRecordMember))
-            {
-                written.Add(
-                    $"{client.Path}{ConfigNode.PathSeparator}{ClaimCompletionConfigKeys.EmailMethodsRecordMember}");
-            }
-        }
-
-        if (written.Count > 0)
+        if (StatedConfigurationText.StatesEmptyList(
+            _configuration.GetSection(address[..separator]),
+            address[(separator + 1)..]))
         {
             throw new InvalidOperationException(
-                $"The list of the email completion methods is empty at {string.Join(", ", written)}: a list "
+                $"The list of the email completion methods is empty at {address}: a list "
                 + "names at least one of Push, Code, MagicLink and Unverified. To stop requiring the email, "
                 + "lower its requirement level (RequireEmail, the Level of its catalog row, ClaimLevels:email) "
                 + "instead of emptying the list.");
         }
     }
-
-    /// <summary>
-    /// Whether a record states a member that holds neither a value nor children — an empty array.
-    /// </summary>
-    /// <param name="record">Section of the record.</param>
-    /// <param name="member">Name of the member.</param>
-    /// <returns><c>true</c> when the member is written empty.</returns>
-    private static bool StatesEmptyList(IConfigurationSection record, string member) =>
-        record.GetChildren().Any(child =>
-            string.Equals(child.Key, member, StringComparison.OrdinalIgnoreCase)
-            && child.Value is null
-            && !child.GetChildren().Any());
 
     /// <summary>
     /// The effective list of an ownership context when it requires the email above <c>IfAvailable</c> and

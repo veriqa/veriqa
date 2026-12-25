@@ -28,6 +28,10 @@ the core confirmation page, any future one) reaches it without depending on a ch
 `ITransactionStore` is a published contract: an implementation over SQL Server, Mongo, DynamoDB or
 anything else lives in your own assembly and needs no access to Veriqa internals.
 
+The transaction encryption setting (`Veriqa:Security:TransactionEncryption`) applies only to the
+shipped EF Core and Redis stores. Your store receives the transaction unencrypted, and protecting the
+data it keeps is up to your store.
+
 ### Register your store before `AddVeriqaTransactionEngine`
 
 The engine wraps the store it composed with its own state-transition guard — the check that keeps a
@@ -137,6 +141,8 @@ member has no default body — a store that does not implement it does not compi
 - **Index by `SignInSubjectScope.ToFingerprint()`** rather than by the four members: it is a stable
   64-character lowercase hex SHA-256 and keeps the channel user identifier out of column values and
   key names. Recompute it on every write of the transaction — it is derived, never read back.
+  `ToFingerprint()` is computed without a key. When a master key is set, the shipped EF Core and Redis
+  stores index by a keyed fingerprint instead.
 - **Too much is harmless, too little is not.** The engine re-checks every returned transaction
   before closing it (still `Pending`, same scope, not the new sign-in itself), so an extra one
   cannot close someone else's sign-in. A missing one is a sign-in that lives on to its deadline and
@@ -210,6 +216,42 @@ nor erases the three parts, every read returns them):
   value but no method (or the other way round), a verified skip and an undefined method are refused
   with an argument exception.
 
+### The master key record (optional)
+
+When the host has a master key (`Veriqa:Security:MasterKey`), Veriqa compares it at startup with the
+record of the key in the transaction store, so a key replaced by mistake stops the startup. Three
+members of `ITransactionStore` work with the record (`MasterKeyRecord`). All of them have default
+bodies: a store without them compiles and works, but Veriqa does not notice that the master key was
+replaced.
+
+- `KeepsMasterKeyRecord` — whether the store keeps the record; `false` by default;
+- `GetMasterKeyRecordAsync()` — returns the record, or `null` if there is none;
+- `TryReplaceMasterKeyRecordAsync(expected, replacement)` — replaces `expected` with
+  `replacement` and returns `true`. If the store holds something else, it changes nothing and returns
+  `false`. A `null` in `expected` means that there is no record yet; a `null` in `replacement` removes
+  the record; two `null` values are an `ArgumentException`.
+
+If your store keeps the record:
+
+- **Implement all three members.** The default bodies of the two methods throw
+  `NotSupportedException`. When `KeepsMasterKeyRecord` is `true`, Veriqa reads the record at every
+  startup, so without `GetMasterKeyRecordAsync` the host does not start, even if no master key is set.
+  Without `TryReplaceMasterKeyRecordAsync` it does not start when the record has to be created, replaced
+  or removed.
+- **Change the record atomically.** The comparison with `expected`, by all three fields, and the write
+  are one operation: a conditional `UPDATE`, a script, a compare-and-swap. When several instances start
+  together, only one of them may get `true`.
+- **Keep it without an expiry.** Neither your cleanup of old transactions nor a TTL may remove the
+  record.
+- **Report a storage failure with an exception.** Do not return `null` or `false` instead: Veriqa would
+  take them for an answer about the record. With such an exception at startup the host starts anyway:
+  Veriqa repeats the comparison every 10 seconds, and the host is not ready until the comparison
+  finishes. A mismatch found by that comparison stops the running host.
+- **Use `NotSupportedException`, `FormatException` and `ArgumentException` only for errors a retry
+  would repeat:** the members are not implemented, a stored record cannot be read, an argument is
+  refused. With any of the three the host does not start, and a running host stops if the comparison
+  runs after startup.
+
 ## Request context of a transaction: tenant, application, locale, time zone, ui_config
 
 Five dimensions travel with a transaction, carried by one of two containers — `OidcContext` for a
@@ -230,13 +272,14 @@ The tenant is resolved from `client_id` by the `IClientTenantResolver` port — 
 every entry point of the auth server that knows the client but has no transaction to read the tenant
 off (no ambient tenant scope is open on those HTTP paths; only the channel paths open one):
 
-- the sign-in (`/connect/authorize`) stores the answer on `OidcContext.TenantId` of the transaction it
-  creates;
+- the sign-in (`/connect/authorize`, and `/connect/device` for a device sign-in) stores the answer on
+  `OidcContext.TenantId` of the transaction it creates;
 - server-to-server creation of a confirmation transaction (`POST /api/transaction/confirmation`)
   stores it on the request context of the transaction it creates (`TransactionRequestContext.TenantId`);
-- the `form_post` response page asks again for its branding: the handler that writes it is given the
-  HTTP context only, not the transaction — the mapping is deterministic, so the answer is the one the
-  sign-in stored.
+- the token endpoint (`/connect/token`) asks at every exchange of an authorization code or a refresh
+  token;
+- the `form_post` response page asks for its branding only when it sends an error that never had a
+  transaction; a page that carries a code takes the tenant of its transaction.
 
 Every later reader of a transaction takes the tenant off the transaction (`GetTenantId`), not from the
 resolver. **The engine's own implementation always answers
@@ -254,10 +297,15 @@ builder.Services.AddSingleton<IClientTenantResolver, MyClientTenantResolver>();
 
 Your registration wins over both the engine's answer and the auth server's, whatever the call
 order, as long as it is last-wins — `AddSingleton` or `Replace`. `TryAdd` wins only while the slot
-is still free, that is, before either the engine or the auth server has registered one. A resolver
-that throws fails none of the requests above — sign-in, confirmation creation or the `form_post`
-page: the tenant is treated as unstated, the request resolves past the tenant level, and the failure
-is logged. Cancellation of the request is not swallowed.
+is still free, that is, before either the engine or the auth server has registered one.
+
+If the resolver throws, or times out on its own, the auth server refuses the sign-in, the creation of
+a confirmation and the exchange of a code or a refresh token before anything is created or issued. A
+sign-in in the browser and the creation of a confirmation get a 500 `transaction_creation_failed`
+response, a device sign-in and a token exchange get the `server_error` error; the client can try again
+later, and a refused refresh token stays valid. Each of these refusals is logged at the Error level
+with the `client_id`. A `null` answer is not a failure: it is the default tenant. Cancellation of the request is
+not a failure either and is not swallowed.
 
 The tenant is a convenience for resolving tenant-level configuration keys — **not an access
 boundary**. Isolation is provided by `client_id`, which sits above the tenant; no store method is

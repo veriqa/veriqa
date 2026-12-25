@@ -217,7 +217,9 @@ internal sealed class CompletionBehaviorDispatcher : ICompletionBehaviorDispatch
     /// <summary>
     /// Sends the welcome message: the message of the kind resolved for the ownership of the
     /// transaction and the channel, rendered as plain text with the claims of the resolved identity
-    /// and the brand name of the transaction, and sent through the content-kind gate of the channel. A refused send is already logged and
+    /// and the brand name of the transaction, and sent through the content-kind gate of the channel. The
+    /// subject the chosen step states travels beside the text: a channel whose message has one (a mail)
+    /// reads it, the others ignore it. A refused send is already logged and
     /// counted by that gate, so nothing is added here and nothing is retried.
     /// </summary>
     /// <param name="completed">The completed sign-in.</param>
@@ -238,7 +240,7 @@ internal sealed class CompletionBehaviorDispatcher : ICompletionBehaviorDispatch
         // Recipient-locale chain: channel snapshot locale → initiation-page language → base.
         var recipientLocale = snapshot.Locale ?? completed.GetUiLocale();
 
-        var text = MessageTextRenderer.Render(
+        var rendered = MessageTextRenderer.RenderParts(
             message,
             CompletedSignInSlotValues(completed),
             recipientLocale,
@@ -247,7 +249,7 @@ internal sealed class CompletionBehaviorDispatcher : ICompletionBehaviorDispatch
             MessageRenderMode.PlainText,
             _logger);
 
-        if (text is null)
+        if (rendered is null)
         {
             _logger.LogWarning(
                 "No step of the resolved ladder of message kind {MessageKind} states a plain text — the welcome message is not sent. ChannelType: {ChannelType}, TransactionId: {TransactionId}",
@@ -262,7 +264,8 @@ internal sealed class CompletionBehaviorDispatcher : ICompletionBehaviorDispatch
             new ChannelMessage
             {
                 ChannelUserId = snapshot.ChannelUserId,
-                Text = text
+                Text = rendered.Body,
+                Subject = rendered.Subject
             },
             _logger,
             _metrics,
@@ -454,7 +457,8 @@ internal sealed class CompletionBehaviorDispatcher : ICompletionBehaviorDispatch
 
     /// <summary>
     /// Sends a message with buttons: the text of the kind resolved for the ownership of the
-    /// transaction and the channel, rendered the way the welcome is, with the buttons under it. A
+    /// transaction and the channel, rendered the way the welcome is — its subject included — with the
+    /// buttons under it. A
     /// refused send — a channel that declares no such content kind included — is logged and counted
     /// by the content-kind gate, so nothing is added here and nothing is retried.
     /// </summary>
@@ -482,7 +486,7 @@ internal sealed class CompletionBehaviorDispatcher : ICompletionBehaviorDispatch
             TransactionResolutionContext.For(completed),
             cancellationToken);
 
-        var text = MessageTextRenderer.Render(
+        var rendered = MessageTextRenderer.RenderParts(
             message,
             CompletedSignInSlotValues(completed),
             recipientLocale,
@@ -491,7 +495,7 @@ internal sealed class CompletionBehaviorDispatcher : ICompletionBehaviorDispatch
             MessageRenderMode.PlainText,
             _logger);
 
-        if (text is null)
+        if (rendered is null)
         {
             _logger.LogWarning(
                 "No step of the resolved ladder of message kind {MessageKind} states a plain text — the message with buttons is not sent. ChannelType: {ChannelType}, TransactionId: {TransactionId}",
@@ -507,7 +511,8 @@ internal sealed class CompletionBehaviorDispatcher : ICompletionBehaviorDispatch
             {
                 ChannelUserId = snapshot.ChannelUserId,
                 Kind = ChannelMessageKind.ActionButtons,
-                Text = text,
+                Text = rendered.Body,
+                Subject = rendered.Subject,
                 ActionButtons = new ActionButtonsContent
                 {
                     Buttons = buttons,

@@ -9,7 +9,7 @@ namespace Veriqa.Core.Configuration;
 /// matter of DI registration, so moving to a distributed one costs a registration rather than an edit
 /// of the resolver.
 /// <para>
-/// The port is deliberately minimal — get-or-create, remember the last valid value, serve it, forget
+/// The port is deliberately minimal — get-or-create, remember the last successful read, serve it, forget
 /// an entry — and it carries the degradation branch explicitly, which no ready-made cache contract
 /// does. Every member is asynchronous: which primitive stands behind the port is a registration, and
 /// a distributed one is async-only.
@@ -44,13 +44,16 @@ public interface IConfigResolutionCache
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Remembers a value successfully read at a level, so a later failed read of the same level can
-    /// still answer.
+    /// Remembers what a level was successfully read with, so a later failed read of the same level can
+    /// still answer. A level without a value is remembered as well — as "read, nothing stated" — and
+    /// replaces the value remembered before it.
     /// </summary>
     /// <typeparam name="T">Type of the setting value.</typeparam>
     /// <param name="key">Composite key of the entry.</param>
     /// <param name="isSecret">The value of the setting is a secret.</param>
-    /// <param name="layer">Value read at the level.</param>
+    /// <param name="layer">
+    /// Value read at the level; <see cref="LayerValue{T}.None"/> — the level was read and stated none.
+    /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The value that was remembered.</returns>
     ValueTask<LayerValue<T>> StoreLastGoodAsync<T>(
@@ -61,7 +64,8 @@ public interface IConfigResolutionCache
 
     /// <summary>
     /// Returns the last value successfully read at the level, or <see cref="LayerValue{T}.None"/> when
-    /// there is none — or when a secret's last-good value has outlived its maximum age.
+    /// there is none, when the last read found the level stating nothing, or when a secret's last-good
+    /// value has outlived its maximum age.
     /// </summary>
     /// <typeparam name="T">Type of the setting value.</typeparam>
     /// <param name="key">Composite key of the entry.</param>
@@ -69,6 +73,26 @@ public interface IConfigResolutionCache
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Degraded level value, or None.</returns>
     ValueTask<LayerValue<T>> GetLastGoodOrNoneAsync<T>(
+        ConfigCacheKey key,
+        bool isSecret,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Returns the last successful read of the level, telling "the level stated nothing" apart from "no
+    /// read is remembered" — the difference <see cref="GetLastGoodOrNoneAsync{T}"/> does not show. The
+    /// answer comes from ONE access to the store: two accesses could combine two different reads.
+    /// </summary>
+    /// <typeparam name="T">Type of the setting value.</typeparam>
+    /// <param name="key">Composite key of the entry.</param>
+    /// <param name="isSecret">The value of the setting is a secret.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>
+    /// The value, in the form <see cref="GetLastGoodOrNoneAsync{T}"/> returns it;
+    /// <see cref="LayerValue{T}.None"/> — the level was read and stated no value; <c>null</c> — no
+    /// successful read is remembered: there was none since the process started, the entry was evicted, or
+    /// it belongs to a secret and has outlived its maximum age.
+    /// </returns>
+    ValueTask<LayerValue<T>?> GetLastReadAsync<T>(
         ConfigCacheKey key,
         bool isSecret,
         CancellationToken cancellationToken = default);

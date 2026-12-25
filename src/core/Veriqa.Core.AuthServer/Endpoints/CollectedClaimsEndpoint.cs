@@ -27,18 +27,28 @@ namespace Veriqa.Core.AuthServer.Endpoints;
 /// <para>
 /// The caller is a client holding the right (<see cref="OidcClientOptions.AllowCollectedClaimsDeletion"/>) and
 /// authenticated by a client credentials token (N87). The subject is taken in the form the application of
-/// <c>client_id</c> received it — the calling client itself when the parameter is absent — and the subjects
-/// issued to applications are looked up in the tenant of the calling client; a subject not found there is the
-/// core one. The answer is <c>204</c> whether or not anything was stored: the deletion is idempotent
+/// <c>client_id</c> received it — the calling client itself when the parameter is absent — and looked up in the
+/// tenant of the calling client by three ways in turn (SPEC-046 R9): among the subjects issued to the
+/// application, as <c>channel_type:channel_user_id</c>, and among the built-in pseudonyms of the keys of the
+/// tenant in the scope of the application. The record of the person is deleted in the open and in the protected
+/// form alike. The answer is <c>204</c> whether or not anything was stored: the deletion is idempotent
 /// (RFC 9110 §9.3.5).
 /// </para>
 /// <para>
 /// The tenant is resolved by <see cref="IClientTenantResolver"/> directly and not through the lookup the
-/// browser paths use, which answers "no tenant" when resolution fails: here that answer would delete the
-/// records of the implicit tenant instead of the caller's. A failure of the resolver or of the store is a
+/// sign-in, confirmation and token entry points use: those turn a failed resolution into a refused sign-in,
+/// confirmation or token exchange (<c>transaction_creation_failed</c>, <c>server_error</c>), while here it is a
+/// dependency that did not answer. Going on without the caller's tenant would delete the records of the
+/// implicit tenant instead of the caller's, so a failure of the resolver, like one of the store, is a
 /// <c>503</c>. The resolver fails before anything is deleted. When the subject stands for several core subjects,
 /// those the store deleted before it failed stay deleted and recorded in the audit journal (every deletion made
 /// is recorded, SPEC-041 L85); repeating the request completes the deletion.
+/// </para>
+/// <para>
+/// The answer is <c>503</c> as well when the first two ways found nothing, the subject has the form of a built-in
+/// pseudonym, and the pseudonym settings of the application are unusable: the scope of the pseudonym is unknown,
+/// and <c>204</c> would report as deleted a record that stays. Nothing is deleted then; the deletion by
+/// <c>channel_type:channel_user_id</c> still works.
 /// </para>
 /// </remarks>
 internal static class CollectedClaimsEndpoint
@@ -54,7 +64,8 @@ internal static class CollectedClaimsEndpoint
         endpoints.MapDelete(OidcEndpoints.CollectedClaims, HandleDeleteAsync)
             .RequireAuthorization(policy =>
                 policy.AddAuthenticationSchemes(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)
-                      .RequireAuthenticatedUser());
+                      .RequireAuthenticatedUser())
+            .WithMetadata(new ServerApiTransportMetadata());
 
         return endpoints;
     }

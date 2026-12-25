@@ -250,4 +250,12 @@ public static class TransactionErrorCodes
     /// engine, never the reason of a terminal state.
     /// </summary>
     public const string ChannelSubjectMismatch = "channel_subject_mismatch";
+
+    /// <summary>
+    /// The relying party expects a declared type compared with <c>sub</c>, and the subject the
+    /// application of the transaction receives cannot be calculated (SPEC-046 L53, E37): the
+    /// completion is refused before the transaction changes, rather than answered "nothing matched".
+    /// A refusal of the engine, never the reason of a terminal state.
+    /// </summary>
+    public const string IssuedSubjectUnavailable = "issued_subject_unavailable";
 }

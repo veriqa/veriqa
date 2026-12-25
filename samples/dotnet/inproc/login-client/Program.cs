@@ -94,10 +94,11 @@ app.UseAuthorization();
 
 // Landing page: an anonymous visitor is challenged, which starts the OIDC flow against Veriqa. After
 // confirming in a trusted channel the user lands back here authenticated and sees their name — the
-// name comes from claims the Veriqa issuer minted, not from any local user store.
+// name comes from claims the Veriqa issuer minted, not from any local user store, and is absent when
+// the channel gave none.
 app.MapGet("/", (ClaimsPrincipal user) =>
     user.Identity?.IsAuthenticated is true
-        ? Results.Text($"Hello, {user.Identity.Name}!")
+        ? Results.Text($"Hello, {user.Identity.Name ?? "user"}!")
         : Results.Challenge());
 
 // Where the handler sends a user who did not go through with the sign-in (AccessDeniedPath above).

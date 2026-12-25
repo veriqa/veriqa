@@ -7,8 +7,17 @@ namespace Veriqa.Core.TransactionEngine.Services;
 /// Resolves the tenant a calling OIDC client belongs to. Called once per request by the entry points
 /// that know the client but have no transaction to read the tenant off: a path that creates a
 /// transaction stores the answer on its request context — from there every reader takes it through
-/// <see cref="TransactionContextExtensions.GetTenantId"/> — and a page that is handed no transaction
-/// (the <c>form_post</c> response page receives the HTTP context only) asks again.
+/// <see cref="TransactionContextExtensions.GetTenantId"/> — and the token endpoint asks at every exchange
+/// of a code or a refresh token. The <c>form_post</c> response page asks only for a response that never
+/// had a transaction (an error applied to the <c>redirect_uri</c>); a response carrying a code takes the
+/// tenant of its transaction.
+/// <para>
+/// <b>A failure refuses the request.</b> An exception of the resolver — a timeout it raised on its own
+/// included — refuses the sign-in (browser and device), the creation of a confirmation and the exchange of
+/// a code or a refresh token, before anything is created or issued; the auth server logs each of these
+/// refusals as an error with the client identifier. Only the cancellation of the request itself is not a failure. A null answer
+/// is no failure either: it is the single default tenant, and the request goes on.
+/// </para>
 /// <para>
 /// The mapping <c>client_id</c> → tenant is deterministic, which is why the tenant travels with the
 /// transaction rather than being read from an ambient scope: the scope is opened only by the channel

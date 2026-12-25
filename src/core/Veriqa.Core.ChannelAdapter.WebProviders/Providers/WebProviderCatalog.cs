@@ -165,14 +165,28 @@ internal static class WebProviderCatalog
                 BuilderType = builderType,
                 RegistrationProperty = registrationProperty,
                 Setters = OwnSetters(builderType),
-                SigningKeySetter = builderType.GetMethod(
-                    nameof(OpenIddictClientWebIntegrationBuilder.Apple.SetSigningKey),
-                    new[] { typeof(ECDsaSecurityKey) })
+                SigningKeySetter = RequiredSigningKeySetter(builderType)
             };
         }
 
         return providers.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
     }
+
+    /// <summary>
+    /// The setter of the signing key of a provider that cannot do without one. The parameter is compared
+    /// as declared: a lookup by argument type would also accept the <c>SetSigningKey(SecurityKey)</c> of
+    /// Keycloak, which is an optional way of authenticating a client that has a secret, and would make the
+    /// key obligatory there.
+    /// </summary>
+    /// <param name="builderType">Builder of a provider.</param>
+    /// <returns>The setter, or <c>null</c> for a provider that requires no key.</returns>
+    private static MethodInfo? RequiredSigningKeySetter(Type builderType) =>
+        builderType
+            .GetMethods(BindingFlags.Public | BindingFlags.Instance)
+            .SingleOrDefault(static method =>
+                method.Name is nameof(OpenIddictClientWebIntegrationBuilder.Apple.SetSigningKey)
+                && method.GetParameters() is [var parameter]
+                && parameter.ParameterType == typeof(ECDsaSecurityKey));
 
     /// <summary>
     /// The setters of a builder that take one text and are the provider's own — not a setter of the

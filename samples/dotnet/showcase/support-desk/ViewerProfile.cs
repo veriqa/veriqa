@@ -16,7 +16,8 @@ namespace Veriqa.Sample.DotNet.Showcase.SupportDesk;
 /// out instead of drawing an empty one. The two contacts are different: the sign-in asks for
 /// neither, and each appears only once the session has accepted it from a contact request.
 /// </summary>
-/// <param name="DisplayName">The <c>name</c> claim; always present for a signed-in person.</param>
+/// <param name="DisplayName">The <c>name</c> claim, or <see cref="NamelessDisplayName"/> when the
+/// channel gave no name.</param>
 /// <param name="GivenName">The <c>given_name</c> claim, or null.</param>
 /// <param name="FamilyName">The <c>family_name</c> claim, or null.</param>
 /// <param name="ChannelType">The <c>channel_type</c> claim: the channel this session came through.</param>
@@ -38,6 +39,9 @@ public sealed record ViewerProfile(
     string? Username,
     string? ChannelUserIdMasked)
 {
+    /// <summary>What the page calls the customer when the channel gave no name.</summary>
+    private const string NamelessDisplayName = "Customer";
+
     /// <summary>
     /// Shortest number that keeps any digit visible. A number with fewer digits than this is masked
     /// whole: on a short number the country code and the last two digits are most of it, so showing
@@ -74,9 +78,8 @@ public sealed record ViewerProfile(
             return null;
         }
 
-        // The name is the one claim Veriqa always issues; a channel that gave nothing else still
-        // gives this, so the card is never nameless.
-        var displayName = Value(user, VeriqaClaimTypes.Name) ?? user.Identity.Name ?? string.Empty;
+        // Veriqa issues a name only when the channel gave one; the card is never nameless.
+        var displayName = Value(user, VeriqaClaimTypes.Name) ?? user.Identity.Name ?? NamelessDisplayName;
         var channelType = Value(user, VeriqaClaimTypes.ChannelType);
         var isTelegram = channelType is not null
             && SampleIdentityTypes.ForChannel(channelType) == SampleIdentityTypes.TelegramUserId;

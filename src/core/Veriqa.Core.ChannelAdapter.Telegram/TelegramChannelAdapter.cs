@@ -540,8 +540,8 @@ internal sealed class TelegramChannelAdapter : IChannelAdapter, IChannelBotName,
                 cancellationToken: cancellationToken);
 
             _logger.LogDebug(
-                "Message sent to user {ChannelUserId}",
-                channelUserId);
+                "Message sent to user {ChannelUserIdHash}",
+                LogMasking.Fingerprint(channelUserId));
 
             return Result<ChannelMessageRef?>.Success(new ChannelMessageRef
             {

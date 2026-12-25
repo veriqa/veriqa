@@ -98,6 +98,12 @@ public sealed class ConfigKey<T>
     public ConfigValueDomain<T>? Domain { get; }
 
     /// <summary>
+    /// Whether the owner of the key declared that a resolution is refused where the value of a level
+    /// cannot be used (<see cref="ConfigValueRejectionPolicy.RefuseResolution"/>).
+    /// </summary>
+    internal bool RefusesResolution => Domain?.OnRejected is ConfigValueRejectionPolicy.RefuseResolution;
+
+    /// <summary>
     /// Intersection function for two sets (for <see cref="ConfigKeyKind.Set"/>):
     /// (upper, lower) → what the lower level allows within the upper one (SPEC-012 §10.3).
     /// </summary>

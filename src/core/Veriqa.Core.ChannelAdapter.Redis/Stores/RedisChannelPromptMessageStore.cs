@@ -217,7 +217,7 @@ internal sealed class RedisChannelPromptMessageStore : IChannelPromptMessageStor
         // leaves the lifetime the record was saved with.
         var transaction = _db.CreateTransaction();
         transaction.AddCondition(Condition.StringEqual(key, value));
-        var setTask = transaction.StringSetAsync(key, json, keepTtl: true);
+        var setTask = transaction.StringSetAsync(key, json, Expiration.KeepTtl);
 
         if (await transaction.ExecuteAsync())
         {

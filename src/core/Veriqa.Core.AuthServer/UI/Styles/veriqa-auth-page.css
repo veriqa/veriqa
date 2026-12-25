@@ -290,25 +290,26 @@ body {
 [data-channel-button-visibility="never"] .veriqa-btn-channel:not(.veriqa-email-reveal),
 [data-channel-button-visibility="mobileonly"]:not([data-device="mobile"]) .veriqa-btn-channel:not(.veriqa-email-reveal) { display: none; }
 
-/* The Push section of Email offers its address form under the mail-client button: the "OR" divider and
-   the link that opens the form. The pair follows the button - where the button is hidden, so is the way
-   around it - under the two conditions of the button rule above, spelled the same way; the id outranks
-   the rules that lay the divider out on the split card. The panel of Email Pull - its form and the button
-   revealing it - is not touched: there the form is the only way in. */
-[data-channel-button-visibility="never"] #veriqa-push-section .veriqa-divider,
-[data-channel-button-visibility="never"] #veriqa-show-pull,
-[data-channel-button-visibility="mobileonly"]:not([data-device="mobile"]) #veriqa-push-section .veriqa-divider,
-[data-channel-button-visibility="mobileonly"]:not([data-device="mobile"]) #veriqa-show-pull { display: none; }
+/* The Push section of Email offers its address form under the mail-client button: the "OR" block - the
+   divider and the link that opens the form (.veriqa-email-or). The block follows the button - where the
+   button is hidden, so is the way around it - under the two conditions of the button rule above, spelled
+   the same way, wherever the block stands: under the button, or at the end of the stack of buttons, where
+   the page script moves it. The rule hides the block whole, so the rules that lay the divider out on the
+   split card do not reach it. The panel of Email Pull - its form and the button revealing it - is not
+   touched: there the form is the only way in. */
+[data-channel-button-visibility="never"] .veriqa-email-or,
+[data-channel-button-visibility="mobileonly"]:not([data-device="mobile"]) .veriqa-email-or { display: none; }
 
-/* The rhythm of the Push section of Email is the rhythm of the channel buttons: the "OR" divider, the link
-   to the address form and the next channel button each stand a button gap below the previous element. The
-   button keeps its own gap below itself, so the divider takes none above; the link takes one above and one
-   below, as the address form of the Pull section does. Below the link stands the status line when the panel
-   is the last one, and their two gaps collapse into one, so the gap there is the gap under any form.
+/* The rhythm of the "OR" block of Email is the rhythm of the channel buttons: the divider, the link to the
+   address form and the next element each stand a button gap below the previous one. The button above the
+   block - the mail-client button, or the last channel button of the stack - keeps its own gap below
+   itself, so the divider takes none above; the link takes one above and one below, as the address form of
+   the Pull section does. Below the link stands the status line when the block is the last one, and their
+   two gaps collapse into one, so the gap there is the gap under any form.
    The rules come before those of the split card on purpose: the split card takes the divider away and the
    gap above the link with it by a selector of the same weight, and the later rule wins. */
-.veriqa-btn-email + .veriqa-divider { margin-top: 0; }
-.veriqa-btn-email + .veriqa-divider + .veriqa-text-link {
+.veriqa-email-or > .veriqa-divider { margin-top: 0; }
+.veriqa-email-or > .veriqa-divider + .veriqa-text-link {
     margin-top: var(--veriqa-spacing-md);
     margin-bottom: var(--veriqa-spacing-md);
 }
@@ -406,6 +407,13 @@ body {
 .veriqa-channels--any-channel.veriqa-channels--any-channel-qr-only .veriqa-panel { display: none; }
 [data-qr-visibility="desktoponly"][data-device="mobile"] .veriqa-channels--any-channel-qr-only .veriqa-panel { display: block; }
 
+/* The "OR" block of Email that the page script has moved to the end of the stack stands outside the panel
+   of Email, so it leaves with the panels by a rule of its own: under the "Any channel" tab that shows the
+   unified QR code alone - except on a phone under "desktoponly", where every panel stays. The exception is
+   spelled as the two ways its pair of root attributes can fail, so no rule has to show the block back. */
+:root:not([data-qr-visibility="desktoponly"]) .veriqa-channels--any-channel.veriqa-channels--any-channel-qr-only .veriqa-email-or,
+:root:not([data-device="mobile"]) .veriqa-channels--any-channel.veriqa-channels--any-channel-qr-only .veriqa-email-or { display: none; }
+
 /* Grid layout of the channels (setting Veriqa:AuthPageDesign:ChannelLayout, value Grid): every
    channel panel on screen at once, side by side, each under the name of its channel - where the page
    would otherwise put the panels behind tabs. The server renders it: the card carries the modifier
@@ -502,7 +510,8 @@ body {
    287px (--veriqa-split-column). A QR code standing in a column keeps no space under itself: the card is
    made lower, not the row taller. The controls under the columns stay one column wide, as on the grid card,
    and so does the spare code in the block of the started hop.
-   The "OR" divider of Email leaves: the link to the email form stands right under the button.
+   The "OR" divider of Email leaves: the link to the email form stands right under the button above it - the
+   mail-client button, or the last button of the stack, where the page script moves the block.
    These rules come before those of the page states on purpose: the states take the channel container away
    by selectors of the same weight, and the later rule wins.
    A phone under "desktoponly" gets the buttons layout from this markup as it does from any other: the card
@@ -573,8 +582,10 @@ body {
    the Push section or the button of the Pull panel opens the form, and takes it off when the way back or
    the same button closes it. The rest of the channel choice leaves - the tab strip, the unified QR code and
    the panels of the other channels with their buttons - and the instruction of the form, rendered hidden by
-   the server, stands in for the lead instruction, which describes the choice. The panel of Email, its way
-   back, the status line, the countdown and the cancel button stay. A display mode inside the waiting state,
+   the server, stands in for the lead instruction, which describes the choice. The "OR" block of Email leaves
+   too: the script hides it with the Push section, and where it stands at the end of the stack, outside that
+   section, this rule takes it. The panel of Email, its way back, the status line, the countdown and the
+   cancel button stay. A display mode inside the waiting state,
    like the started hop. The panels are told apart by the modifier the server renders on the panel of
    Email; the selector of the other panels names the card and the channel container as well, so it weighs
    as much as the heaviest rule of the layouts that shows a panel and, coming after it, wins over every one
@@ -585,6 +596,7 @@ body {
 [data-email-form-open] .veriqa-tabs,
 [data-email-form-open] .veriqa-channels > .veriqa-qr,
 [data-email-form-open] .veriqa-container .veriqa-channels .veriqa-panel:not(.veriqa-panel--email),
+[data-email-form-open] .veriqa-email-or,
 [data-email-form-open] .veriqa-instruction--lead { display: none; }
 [data-email-form-open] .veriqa-instruction--email-form { display: block; }
 

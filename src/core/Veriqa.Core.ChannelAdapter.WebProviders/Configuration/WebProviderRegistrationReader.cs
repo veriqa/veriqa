@@ -420,9 +420,11 @@ internal static partial class WebProviderRegistrationReader
     /// Reads the claims the channel takes from the answer of the provider. Every entry names the path of
     /// the value and the claim Veriqa issues; the claim is checked here the way the core merges it
     /// (SPEC-003 CA-240), so a name the core would drop at every sign-in stops the start instead. A
-    /// name is issuable when it is one of <see cref="VeriqaClaimTypes.StandardProfileClaims"/> or is
-    /// prefixed with the channel, in the exact spelling; a name the core issues, derives itself or keeps
-    /// for its vendor claims is refused in any spelling, and a name stated twice is refused too.
+    /// name is issuable when it is one of <see cref="WebProviderClaimMapping.ProfileFieldClaims"/> — the
+    /// entry then fills the field of the profile rather than an additional claim — one of
+    /// <see cref="VeriqaClaimTypes.StandardProfileClaims"/>, or is prefixed with the channel, in the exact
+    /// spelling; any other name the core issues, derives itself or keeps for its vendor claims is refused
+    /// in any spelling, and a name stated twice is refused too.
     /// </summary>
     /// <param name="webProvider">The <c>WebProvider</c> subsection.</param>
     /// <param name="channelType">Channel type — the prefix of the names of the channel's own.</param>
@@ -480,7 +482,9 @@ internal static partial class WebProviderRegistrationReader
     }
 
     /// <summary>
-    /// Refuses a claim name the core would not merge from the channel.
+    /// Refuses a claim name the channel cannot issue. A name of a field of the profile, in its exact
+    /// spelling, is issuable before the names the core keeps for itself are looked at: the entry fills
+    /// the field rather than a claim of its own.
     /// </summary>
     /// <param name="claim">The stated name.</param>
     /// <param name="path">Full path of the key.</param>
@@ -488,15 +492,22 @@ internal static partial class WebProviderRegistrationReader
     /// <exception cref="InvalidOperationException">The name is not issuable by the channel.</exception>
     private static void CheckIssuableClaim(string claim, string path, string channelPrefix)
     {
+        if (WebProviderClaimMapping.ProfileFieldClaims.Contains(claim))
+        {
+            return;
+        }
+
+        var profileFields = string.Join(", ", WebProviderClaimMapping.ProfileFieldClaims.Order(StringComparer.Ordinal));
+
         if (VeriqaClaimTypes.MandatoryClaims.Contains(claim)
             || VeriqaClaimTypes.CoreReservedClaims.Contains(claim)
             || VeriqaClaimTypes.VendorClaims.Contains(claim))
         {
             throw Invalid(
                 path,
-                $"names '{claim}', which the core issues itself or keeps for its own claims: the identifier, the "
-                + "names, the email, the phone number, the locale and the avatar of the account are taken from the "
-                + "answer of the provider without a mapping, and the number by "
+                $"names '{claim}', which the core issues itself or keeps for its own claims: an entry fills a field "
+                + $"of the profile only under its name spelled exactly so ({profileFields}); the email is taken from "
+                + "the answer of the provider without an entry, and the phone number by "
                 + $"'{WebProviderConfigKeys.PhoneNumberSectionName}'");
         }
 
@@ -507,7 +518,8 @@ internal static partial class WebProviderRegistrationReader
         {
             throw Invalid(
                 path,
-                $"names '{claim}', which the channel does not issue: name one of the standard profile claims ("
+                $"names '{claim}', which the channel does not issue: name a field of the profile ({profileFields}), "
+                + "one of the standard profile claims ("
                 + string.Join(", ", VeriqaClaimTypes.StandardProfileClaims.Order(StringComparer.Ordinal))
                 + $") or a claim prefixed with '{channelPrefix}', spelled exactly so — letter case is part of the "
                 + "name a relying party reads");

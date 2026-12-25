@@ -20,7 +20,7 @@ short version.
 
 ## Embedded (NuGet)
 
-Requires .NET 10.
+Requires .NET 10 or .NET 11.
 
 ### 1. Install the packages
 

@@ -33,8 +33,10 @@ namespace Veriqa.Core.AuthServer.Configuration;
 /// cannot be read. Consumers therefore observe the neighbours' configuration exactly as it was before
 /// the failed reload instead of an exception. The floor is seeded at construction from the start-time
 /// snapshot, so an edit that breaks the section before the first read here degrades to the start-time
-/// configuration rather than to "no such client". A start-time failure is unaffected: ValidateOnStart
-/// stops the process, which is the correct outcome for a deployment error.
+/// configuration rather than to "no such client". A start-time failure of the set as a whole — a
+/// duplicated ClientId, every entry broken, or a client added in code breaking a rule — is unaffected:
+/// ValidateOnStart stops the process. A single broken entry of the section fails nothing: it is dropped from
+/// the set, at startup as on a reload.
 /// </para>
 /// </summary>
 internal sealed class OidcClientsOptionsAccessor

@@ -155,8 +155,9 @@ internal static partial class AuthPageFooterMarkup
     private const string TargetAttribute = "target";
 
     /// <summary>
-    /// The only admitted target: leaving the page in the same tab ends the live sign-in, and coming back
-    /// creates a new transaction.
+    /// The only admitted target: a link of the block is no way into a channel and carries no transaction
+    /// on, so following it in the same tab would end the live sign-in, and coming back creates a new
+    /// transaction.
     /// </summary>
     private const string NewTabTarget = "_blank";
 

@@ -20,8 +20,8 @@ Core application.**
 
 Veriqa **extends** the OpenIddict setup of your application rather than replacing it: it runs the
 sign-in transaction between `/connect/authorize` and `/connect/token` and leaves token issuance to
-OpenIddict. Your clients get a standard OpenID Connect Authorization Code Flow, and your backend can
-ask the same user to confirm a sensitive action or an AI agent step through the Confirmation API.
+OpenIddict. Your clients get a standard OpenID Connect Authorization Code Flow, a device without a
+browser can use the Device Authorization Grant (RFC 8628), and your backend can ask the same user to confirm a sensitive action or an AI agent step through the Confirmation API.
 
 This package is the OpenID Connect server of [Veriqa](https://veriqa.app), an open-source
 project for passwordless authentication through popular messaging apps and email, over standard
@@ -251,7 +251,7 @@ database; for commands that require a real database (`database update`), the var
 
 ```bash
 # example: a new PostgreSQL migration of the transaction store
-dotnet ef migrations add <Name> --project src/core/Veriqa.Core.TransactionEngine.Migrations.PostgreSql
+dotnet ef migrations add <Name> --framework net10.0 --project src/core/Veriqa.Core.TransactionEngine.Migrations.PostgreSql
 ```
 
 ---
@@ -281,6 +281,94 @@ rest of the settings are described in the satellite's own README.
 
 ---
 
+## Pseudonyms in `sub`
+
+By default, `sub` consists of the channel type and the user's identifier in that channel, such as
+`telegram:123`. With pseudonymization on, the application gets a stable value in `sub` that cannot be
+turned back into the identifier without the master key. You turn pseudonyms on in the client entry,
+for each application separately:
+
+```json
+{
+  "Veriqa": {
+    "OpenIddict": {
+      "Clients": [
+        {
+          "ClientId": "my-app",
+          "SubjectPseudonym": {
+            "Enabled": true,
+            "Group": "retail"
+          }
+        }
+      ]
+    }
+  }
+}
+```
+
+| Setting | Value |
+|---|---|
+| `SubjectPseudonym:Enabled` | `true` turns pseudonyms on; `false` by default |
+| `SubjectPseudonym:Group` | the name of a group, optional. Applications of one tenant with the same group name share one `sub`; without a group, each application gets its own. The name must not start or end with a space |
+
+Set the master key in `Veriqa:Security:MasterKey`: at least 32 random bytes in base64.
+
+What the application gets:
+
+- A user of a channel has the same `sub` in the id_token, the access token, userinfo, the
+  `/api/link-handle/redeem` response and the confirmation token. It is a base64url string of 43
+  characters, or of 64 or 86 characters when `Veriqa:Security:SubjectAlgorithm` is `hmac_sha384` or
+  `hmac_sha512`.
+- The real identifier comes in `channel_user_id` if the application requested the `channel` scope.
+  The `/api/link-handle/redeem` response contains it if the client is allowed that scope.
+
+> Turning pseudonyms on or off, a different group, a different master key or a different algorithm
+> changes `sub`, so every user looks new to the application. To move your accounts when you turn
+> pseudonyms on, request the `channel` scope: the previous `sub` is `<channel_type>:<channel_user_id>`.
+
+This is pseudonymization, not anonymization: with the master key, a `sub` can be matched to an
+identifier, so the data stays personal.
+
+**When startup and issuance are refused.** If pseudonyms are on for at least one client and the master
+key is not set, the host does not start, and the error names those clients. If a pseudonym is needed
+but cannot be calculated, the application gets neither a code nor tokens: the real identifier is never
+issued in its place. The sign-in and `/api/link-handle/redeem` end with a 500 `claims_mapping_failed`
+response, and a request for a confirmation token or for the tokens of a device sign-in ends with the
+`server_error` error. A code in the log names the reason:
+
+| Code | Reason |
+|---|---|
+| `subject_pseudonym_settings_invalid` | `Enabled` or `Group` has an invalid value, or the settings could not be read |
+| `subject_pseudonym_key_missing` | pseudonyms were turned on while the host was running, and the master key is not set |
+| `subject_pseudonym_calculation_failed` | your calculation of the pseudonym returned no value |
+
+**Refresh tokens after a settings change.** A refresh token is exchanged only while its `sub` is the
+one the application would get today. Otherwise the exchange ends with the `invalid_grant` error, and
+the user has to sign in again. This happens if, after the token was issued:
+
+- pseudonyms were turned on or off;
+- the group was set, changed or removed;
+- the master key or the algorithm was changed;
+- the built-in pseudonym calculation was replaced with your own, or the other way around.
+
+If you calculate the pseudonym in your own code, refresh tokens keep working after a change of the
+group, the key or the algorithm. If your `IIdentityResolutionService` or `IClaimsMapper` returns a
+`sub` of its own rather than the pseudonym or `<channel_type>:<channel_user_id>`, refresh tokens keep
+working whatever the pseudonym settings are. The exception is tokens issued before pseudonyms were
+turned on: they can be rejected if the `sub` contains a colon and your code left out `channel_type` or
+`channel_user_id`. A mapper that copies the pseudonym it receives into `sub` follows the same rules as
+the built-in one. Access tokens issued earlier stay valid until they expire.
+
+While the pseudonym settings are invalid, or pseudonyms are on without a master key, the exchange
+ends with the `server_error` error, and the log has the code `subject_pseudonym_settings_invalid` or
+`subject_pseudonym_key_missing`. The refresh token stays valid: correct the settings, and the
+application can exchange the same token.
+
+You can also calculate the pseudonym in your own code: see
+[Replacing the pseudonym calculation](#replacing-the-pseudonym-calculation).
+
+---
+
 ## Endpoints
 
 `MapVeriqaAuthServer` maps the standard OIDC contract and the auxiliary endpoints:
@@ -291,9 +379,11 @@ rest of the settings are described in the satellite's own README.
 | `/connect/authorize/callback` | GET | Callback after confirmation in the channel |
 | `/connect/authorize/callback/confirm` | POST | Confirming the sign-in with a button on the web page (page confirmation mode) |
 | `/connect/authorize/callback/cancel` | POST | "Cancel sign-in" of the sign-in page: ends the sign-in as declined by the user and returns `access_denied` to the client. The button is on by default; `Veriqa:AuthPageDesign:Cancel:Enabled` switches it off |
-| `/connect/token` | POST | Exchange the authorization code for tokens |
+| `/connect/token` | POST | Exchange the authorization code or the device code for tokens |
+| `/connect/device` | POST | Device authorization request (RFC 8628): codes for a sign-in from a device without a browser, for clients with `AllowDeviceAuthorization` |
+| `/auth/device` | GET / POST | Verification address of the device authorization grant: the address in the device's QR code and the page for typing its code |
 | `/connect/userinfo` | GET | Retrieve the user's claims |
-| `/connect/revoke` | POST | Token revocation (RFC 7009) — handled natively by OpenIddict |
+| `/connect/revoke` | POST | Token revocation (RFC 7009) — handled natively by OpenIddict; for clients with `AllowRevocation` |
 | `/connect/introspect` | POST | Token introspection (RFC 7662) — handled natively by OpenIddict; token metadata only, for confidential clients with `AllowIntrospection` |
 | `/api/transaction/{id}/status` | GET | Transaction status polling (fallback for non-WebSocket) |
 | `/api/link-handle/redeem` | POST | Server-to-server exchange of a link handle — the one-time value a post-completion button carries in place of `{handle}` — for the identity of the signed-in user (client credentials of the client the sign-in belongs to); the link handle store is registered together with the channel layer, so the route is there in every installation with channels |
@@ -372,10 +462,11 @@ back to it instead of restating it, and the source of truth behind it is the reg
 |---|---|---|---|
 | `IAuthPageRenderer` | `TryAddSingleton` | `AddSingleton` | `AddSingleton` |
 | `IClaimsMapper` | `TryAddSingleton` | `AddScoped` | `AddScoped` — the seam runs per authorization request, and `AddSingleton` here would make a scoped dependency (a `DbContext`, a unit of work) captive |
+| `ISubjectPseudonymCalculator` | `TryAddSingleton` | no such method | `AddSingleton` or `AddScoped`, whichever your dependencies need |
 
-Both defaults are safe as singletons, for two different reasons: the default mapper is stateless
-and takes no dependencies at all, while the default renderer depends only on
-`IConfirmationPromptLocalizer`, itself a singleton. The lifetime of a substitution follows what
+All the defaults are safe as singletons: the default mapper is stateless and depends only on
+`IConfigurationResolver`, the default renderer only on `IConfirmationPromptLocalizer`, and both of
+those are singletons; the default pseudonym calculation depends on singletons too. The lifetime of a substitution follows what
 that seam is used for, not what its default happens to be.
 
 ### Replacing the UI renderer
@@ -416,19 +507,20 @@ public sealed class MyClaimsMapper(IMyDirectory directory) : IClaimsMapper
         // Your mapping logic
         var claims = new List<Claim>
         {
-            new(ClaimTypes.NameIdentifier, resolvedIdentity.Subject)
+            // A mapper must return sub: without it nothing is issued
+            new(OpenIddictConstants.Claims.Subject, resolvedIdentity.Subject)
         };
 
         // Additional channel claims live in the resolvedIdentity.Claims dictionary
         if (resolvedIdentity.Claims?.TryGetValue("name", out var name) is true)
         {
-            claims.Add(new(ClaimTypes.Name, name));
+            claims.Add(new(OpenIddictConstants.Claims.Name, name));
         }
 
         // The mapping runs on the request thread, so enriching the claims from your own
         // directory or database is a plain await — no sync-over-async is needed
         var profile = await directory.LoadAsync(resolvedIdentity.Subject, cancellationToken);
-        claims.Add(new(ClaimTypes.Role, profile.Role));
+        claims.Add(new(OpenIddictConstants.Claims.Role, profile.Role));
 
         return Result<IReadOnlyList<Claim>>.Success(claims.AsReadOnly());
     }
@@ -451,9 +543,15 @@ needed.
 | `TenantId` | tenant attribution of the request; `null` when the tenant level is not stated |
 | `Scopes` | scopes requested by the relying party |
 
-The attribution is what a pairwise subject identifier needs (OIDC Core 1.0 §8.1): the same end user
-gets a different `sub` per relying party. The built-in mapper does not use it — the `sub` it issues is
-global across relying parties.
+When [pseudonyms](#pseudonyms-in-sub) are on, the mapper receives the pseudonym in
+`resolvedIdentity.Subject` in place of `<channel_type>:<channel_user_id>`; any other `sub` of the identity
+resolution reaches it unchanged. The real identifier is in `resolvedIdentity.Claims` if the identity
+resolution put it there; the built-in one puts `channel_type` and `channel_user_id` there. The mapper above
+copies `Subject` into `sub`, so it issues the pseudonym to the application, and it looks up the profile in
+`IMyDirectory` by the pseudonym too. If a mapper puts a value of its own into `sub`, the application gets
+that value unchanged. A `sub` you compose yourself must not look like `<channel_type>:<channel_user_id>`:
+with pseudonyms on, such a value reaches the application in the clear. To change only the `sub`, [replace
+the pseudonym calculation](#replacing-the-pseudonym-calculation) instead of the mapper.
 
 Values Veriqa collected from the user during the sign-in (claims completion) reach a mapper in
 `completion.Claims`, next to what the channel gave in `resolvedIdentity.Claims` — the completion runs
@@ -463,6 +561,40 @@ when the user supplies it, `completion.Claims` carries the collected value while
 destinations itself: a claim declared in the `ScopesClaims` catalog (other than the claims of the
 standard scopes, which keep their own rules) goes to both tokens when the scope of its catalog row is
 granted and to none when it is not — the same gate for channel, collected and mapper-supplied values.
+
+### Replacing the pseudonym calculation
+
+Implement `ISubjectPseudonymCalculator` to calculate the [pseudonym](#pseudonyms-in-sub) with your own
+key or in your own service:
+
+```csharp
+public sealed class MyPseudonymCalculator(IMyPseudonymService pseudonyms) : ISubjectPseudonymCalculator
+{
+    public async Task<Result<string>> CalculateAsync(
+        SubjectPseudonymRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        // TenantId, ApplicationId and Group say who the pseudonym is for; ChannelType and
+        // ChannelUserId are the real identifier of the user, so keep them out of your logs
+        var pseudonym = await pseudonyms.CalculateAsync(request, cancellationToken);
+
+        return Result<string>.Success(pseudonym);
+    }
+}
+
+// Registration
+builder.Services.AddScoped<ISubjectPseudonymCalculator, MyPseudonymCalculator>();
+```
+
+- Return the same value for the same request. Veriqa calls the calculation at every issuance and does
+  not store the answer: if the value changes, the application sees a new user.
+- When `Group` is set, calculate the pseudonym for the group, not for the application; otherwise the
+  applications of the group do not share one `sub`.
+- A failed `Result`, an empty value or an exception refuses the issuance. Only the error code or the
+  exception type reaches the log, so do not put identifiers into the code.
+- Your own calculation needs the master key too: without it, a host with pseudonyms on does not start.
+- If your `IIdentityResolutionService` returned a `sub` other than `<channel_type>:<channel_user_id>`,
+  the calculation is not called, and the application gets that `sub` unchanged.
 
 ### Adding a transaction event handler
 

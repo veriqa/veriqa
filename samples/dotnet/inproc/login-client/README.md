@@ -17,7 +17,7 @@ That is the point of the sample.
 
 ## Prerequisites
 
-- .NET SDK 10.0+
+- .NET SDK 11.0.1xx and the ASP.NET Core 10 runtime
 - A trusted local HTTPS development certificate — `dotnet dev-certs https --trust`. The OIDC handler
   fetches issuer metadata over HTTPS and refuses an untrusted certificate.
 - The issuer sample running (see below).

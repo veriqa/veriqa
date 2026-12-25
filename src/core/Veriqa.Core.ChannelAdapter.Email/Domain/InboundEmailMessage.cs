@@ -8,7 +8,10 @@ namespace Veriqa.Core.ChannelAdapter.Email.Domain;
 /// Represents the data of an email received via webhook/IMAP/SMTP relay.
 /// </summary>
 /// <param name="MessageId">Email identifier (Message-ID header or provider event id).</param>
-/// <param name="FromAddress">Sender email address from the From header.</param>
+/// <param name="FromAddress">
+/// Sender from the From header in its raw form: the bare address, or the address with the display name
+/// (<c>"Name" &lt;user@example.com&gt;</c>) — the alias is read out of this value.
+/// </param>
 /// <param name="EnvelopeSender">Envelope sender / return-path (may differ from From).</param>
 /// <param name="ToAddress">Recipient email address.</param>
 /// <param name="Subject">Email subject.</param>

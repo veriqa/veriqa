@@ -160,13 +160,17 @@ the rest, see [Veriqa, BCP 247 and the threat model](https://veriqa.app/docs/con
 - `LogMasking` — `Fingerprint(value)` returns the 16 hex characters an adapter writes to a log
   instead of a raw identifier. A `channel_user_id`, a phone number, an e-mail address or a display
   name must not appear in a log record above the `Debug` level (`SPEC-003 §18.3`, `CA-121`), and
-  this is what a record carries in its place: the same identifier always gives the same
-  fingerprint, so the steps of a single sign-in still meet in the log, but the value itself is not
-  in it. Name the placeholder for what it holds — `{ChannelUserIdHash}`, not `{ChannelUserId}` —
-  or whoever reads the log will take the fingerprint for the value. The fingerprint is not a
-  secret: it is unsalted on purpose (a salt would differ per replica and the records would stop
-  meeting), so a short value behind it is guessable by brute force. At `Debug` and below the raw
-  value is allowed — that is where an operator looks at it.
+  this is what a record carries in its place: under one key, the same identifier always gives the
+  same fingerprint, so the steps of a single sign-in still meet in the log, but the value itself is
+  not in it. Name the placeholder for what it holds — `{ChannelUserIdHash}`, not `{ChannelUserId}` —
+  or whoever reads the log will take the fingerprint for the value. The fingerprint is keyed
+  (HMAC-SHA256): without the key, even a short value behind it cannot be found by brute force. The
+  host of the core passes the key at startup through `UseFingerprintKey`; your adapter does not need
+  to. When the host has a master key (`Veriqa:Security:MasterKey`), fingerprints match across
+  restarts and across instances that share that key. If no key is passed, because the master key is
+  not set or the adapter runs in a separate process, each process uses a random key of its own, and
+  fingerprints do not match across restarts or processes. At `Debug` and below the raw value is
+  allowed — that is where an operator looks at it.
 
 ### Audit trail
 

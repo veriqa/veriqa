@@ -153,6 +153,29 @@ public static class TransactionEntryEndpoint
                 title: OidcErrorCodes.ChannelDisplayFailed);
         }
 
+        // The direct way into the channel, as on the sign-in window: a confirmation has no authorization
+        // request, so the relying party states the parameter in the address of this page. The tab goes on to
+        // the question of the confirmation, back to this page, or, on a refusal of the provider, to the
+        // cancel of the confirmation and its receipt.
+        if (DirectChannelPage.IsRequested(httpContext.Request.Query[OidcConstants.DirectChannelParameterName].ToString())
+            && DirectChannelPage.SoleOwnPageChannel(channelDataResult.Value) is { } directChannel)
+        {
+            var language = AuthPageLocalization.ResolveTransactionLanguage(
+                transaction,
+                requestLanguage,
+                veriqaOptions.Value.Localization.DefaultLanguage,
+                languageRegistry.SupportedLanguages);
+
+            return await DirectChannelPage.RespondAsync(
+                httpContext,
+                transaction,
+                resolution,
+                directChannel,
+                language,
+                $"{httpContext.Request.PathBase}{TransactionPageContextBuilder.ConfirmationQuestionUrl(transaction)}",
+                cancellationToken);
+        }
+
         // The one QR code of the transaction when the unified hop mode applies for this page (SPEC-025
         // HOP-183, HOP-187) — decided and drawn by the function the sign-in window shares; null keeps the
         // per-channel QR codes.

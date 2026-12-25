@@ -25,7 +25,9 @@ namespace Veriqa.Core.ChannelAdapter.Email;
 /// <summary>
 /// The entry of the code of a sign-in mail (<c>POST /auth/email/code</c>, SPEC-016 §4): the page the address was
 /// typed into posts the code there, and a code that matches does what the link of the same mail does — it is
-/// decided by the same branches (<see cref="DecideLetterAsync"/>) and answered as JSON instead of a page.
+/// decided by the same branches
+/// (<see cref="DecideLetterAsync(HttpContext, string, EmailActionToken, EmailLetterPage, Veriqa.Core.ChannelAdapter.Abstractions.IChannelAdapter)"/>)
+/// and answered as JSON instead of a page.
 /// </summary>
 public static partial class EmailAuthEndpoints
 {
@@ -268,7 +270,9 @@ public static partial class EmailAuthEndpoints
                     ? await crossDevicePage.TryIssueFormPathAsync(httpContext, form.TransactionId, CancellationToken.None)
                     : null) is { } formPath
                     ? CodeAccepted(nextUrl: formPath, message: null)
-                    : CodeAccepted(nextUrl: null, message: StartDeviceText(pageLocalizer, letter)),
+                    : letter.IsDeviceSignIn
+                        ? CodeAccepted(nextUrl: QuestionPath(httpContext, form.TransactionId), message: null)
+                        : CodeAccepted(nextUrl: null, message: StartDeviceText(pageLocalizer, letter)),
             EmailLetterOutcome.ContinueOnStartDevice => CodeAccepted(nextUrl: null, message: StartDeviceText(pageLocalizer, letter)),
             EmailLetterOutcome.HandedOverToQuestion handedOver => CodeAccepted(
                 nextUrl: QuestionPath(httpContext, handedOver.TransactionId),

@@ -11,7 +11,7 @@ the OpenIddict issuer runs inside the process. This is the only public way of in
 
 ## Prerequisites
 
-- .NET SDK 10.0+
+- .NET SDK 11.0.1xx and the ASP.NET Core 10 runtime
 - A trusted local HTTPS development certificate — `dotnet dev-certs https --trust`. The paired client
   fetches this issuer's metadata over HTTPS and refuses an untrusted certificate. On Linux the
   command also prints an `SSL_CERT_DIR` value to export — see the

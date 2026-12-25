@@ -15,7 +15,9 @@ internal sealed record CollectedClaimsDeletionRequest
     public required string? TenantId { get; init; }
 
     /// <summary>
-    /// Application the <see cref="Subject"/> was issued to; null — the subject is the core one.
+    /// Application the <see cref="Subject"/> was issued to: the subject is looked up among those issued to it, as
+    /// <c>channel_type:channel_user_id</c> and among the built-in pseudonyms of its scope. Null — the subject is
+    /// taken as <c>channel_type:channel_user_id</c> only; the automatic removal names none.
     /// </summary>
     public string? ApplicationId { get; init; }
 

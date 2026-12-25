@@ -25,7 +25,7 @@ namespace Veriqa.Core.TransactionEngine.Identity;
 /// any lifetime — see <see cref="StoreChannelIdentityAsync"/>.
 ///
 /// Scope limitation:
-///   The current implementation is equivalent to the existing pipeline behavior (CA-022).
+///   The current implementation is equivalent to the existing pipeline behavior (CA-248).
 ///   Extended resolution strategies (linking, matching) are not implemented.
 /// </summary>
 internal sealed class DefaultIdentityResolutionService : IIdentityResolutionService
@@ -56,7 +56,7 @@ internal sealed class DefaultIdentityResolutionService : IIdentityResolutionServ
     {
         var channelIdentityId = await StoreChannelIdentityAsync(snapshot, cancellationToken);
 
-        // Deterministic subject: channel_type:channel_user_id (CA-022)
+        // Deterministic subject: channel_type:channel_user_id (CA-248)
         var subject = CoreSubject.From(snapshot);
 
         // Build the claims from the snapshot (OIDC-compatible names)
@@ -104,10 +104,10 @@ internal sealed class DefaultIdentityResolutionService : IIdentityResolutionServ
 
             _logger.LogDebug(
                 "ChannelIdentity not stored: no IChannelIdentityRepository is registered. "
-                + "Id: {ChannelIdentityId}, ChannelType: {ChannelType}, UserFingerprint: {UserFingerprint}",
-                derivedId,
+                + "IdHash: {ChannelIdentityIdHash}, ChannelType: {ChannelType}, UserFingerprint: {UserFingerprint}",
+                LogMasking.Fingerprint(derivedId),
                 snapshot.ChannelType,
-                ComputeUserFingerprint(snapshot.ChannelType, snapshot.ChannelUserId));
+                LogMasking.Fingerprint(snapshot.ChannelUserId));
 
             return derivedId;
         }
@@ -116,10 +116,10 @@ internal sealed class DefaultIdentityResolutionService : IIdentityResolutionServ
         var channelIdentity = await repository.SaveAsync(snapshot, cancellationToken);
 
         _logger.LogDebug(
-            "ChannelIdentity saved. Id: {ChannelIdentityId}, ChannelType: {ChannelType}, UserFingerprint: {UserFingerprint}",
-            channelIdentity.Id,
+            "ChannelIdentity saved. IdHash: {ChannelIdentityIdHash}, ChannelType: {ChannelType}, UserFingerprint: {UserFingerprint}",
+            LogMasking.Fingerprint(channelIdentity.Id),
             channelIdentity.ChannelType,
-            ComputeUserFingerprint(channelIdentity.ChannelType, channelIdentity.ChannelUserId));
+            LogMasking.Fingerprint(channelIdentity.ChannelUserId));
 
         return channelIdentity.Id;
     }
@@ -145,7 +145,12 @@ internal sealed class DefaultIdentityResolutionService : IIdentityResolutionServ
         // Mandatory channel claims (SPEC-003 §7.3, scope: channel)
         claims[VeriqaClaimTypes.ChannelType] = snapshot.ChannelType;
         claims[VeriqaClaimTypes.ChannelUserId] = snapshot.ChannelUserId;
-        claims[VeriqaClaimTypes.Name] = snapshot.DisplayName;
+
+        // A channel that gave no name issues no name claim: the claims completion then counts it missing.
+        if (IsGiven(snapshot.DisplayName))
+        {
+            claims[VeriqaClaimTypes.Name] = snapshot.DisplayName;
+        }
 
         if (snapshot.FirstName is not null)
         {
@@ -345,20 +350,14 @@ internal sealed class DefaultIdentityResolutionService : IIdentityResolutionServ
     internal static string FormatBooleanClaim(bool value) => value ? "true" : "false";
 
     /// <summary>
-    /// Computes a stable fingerprint for the channel user id (SHA-256, first 8 bytes as hex).
-    /// Analogous to <see cref="Store.IdempotencyKeyFingerprint"/> — does not leak PII (CA-121).
-    /// </summary>
-    private static string ComputeUserFingerprint(string channelType, string channelUserId) =>
-        ComputeFingerprint(channelType, channelUserId);
-
-    /// <summary>
     /// Derives the channel identity id when no repository is registered and there is therefore no
     /// stored record to read it from. The input is the identity key itself — (tenant, channel type,
     /// channel user id), the triple <see cref="IChannelIdentityRepository"/> defines uniqueness by —
     /// so the same channel user of the same tenant keeps one id across entries, while two tenants
     /// seeing the same channel user keep two, exactly as separate records would. The tenant nobody
     /// stated is spelled the one fixed way <see cref="TenantKey.Segment"/> spells it. The value is a
-    /// hash, so it carries no PII (CA-121).
+    /// hash without a key, so the channel user id behind it can be found by brute force: a log record
+    /// carries only the fingerprint of it (SPEC-046 R18).
     /// </summary>
     private static string ComputeChannelIdentityId(ChannelIdentitySnapshot snapshot) =>
         ComputeFingerprint(

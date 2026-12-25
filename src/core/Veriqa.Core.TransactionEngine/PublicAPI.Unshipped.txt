@@ -91,7 +91,7 @@ Veriqa.Core.TransactionEngine.Domain.ChannelIdentity.ChannelUserId.get -> string
 Veriqa.Core.TransactionEngine.Domain.ChannelIdentity.ChannelUserId.init -> void
 Veriqa.Core.TransactionEngine.Domain.ChannelIdentity.CreatedAt.get -> System.DateTimeOffset
 Veriqa.Core.TransactionEngine.Domain.ChannelIdentity.CreatedAt.init -> void
-Veriqa.Core.TransactionEngine.Domain.ChannelIdentity.DisplayName.get -> string!
+Veriqa.Core.TransactionEngine.Domain.ChannelIdentity.DisplayName.get -> string?
 Veriqa.Core.TransactionEngine.Domain.ChannelIdentity.DisplayName.set -> void
 Veriqa.Core.TransactionEngine.Domain.ChannelIdentity.Email.get -> string?
 Veriqa.Core.TransactionEngine.Domain.ChannelIdentity.Email.set -> void
@@ -427,6 +427,8 @@ Veriqa.Core.TransactionEngine.Events.TransactionEventContext.ClientId.get -> str
 Veriqa.Core.TransactionEngine.Events.TransactionEventContext.ClientId.init -> void
 Veriqa.Core.TransactionEngine.Events.TransactionEventContext.ConfirmationParameters.get -> Veriqa.Core.TransactionEngine.Domain.ConfirmationSnapshot?
 Veriqa.Core.TransactionEngine.Events.TransactionEventContext.ConfirmationParameters.init -> void
+Veriqa.Core.TransactionEngine.Events.TransactionEventContext.ContinuedInLinkTab.get -> bool
+Veriqa.Core.TransactionEngine.Events.TransactionEventContext.ContinuedInLinkTab.init -> void
 Veriqa.Core.TransactionEngine.Events.TransactionEventContext.CorrelationId.get -> string?
 Veriqa.Core.TransactionEngine.Events.TransactionEventContext.CorrelationId.init -> void
 Veriqa.Core.TransactionEngine.Events.TransactionEventContext.Equals(Veriqa.Core.TransactionEngine.Events.TransactionEventContext? other) -> bool
@@ -457,9 +459,6 @@ Veriqa.Core.TransactionEngine.Identity.IChannelIdentityRepository
 Veriqa.Core.TransactionEngine.Identity.IChannelIdentityRepository.SaveAsync(Veriqa.Core.TransactionEngine.Domain.ChannelIdentitySnapshot! snapshot, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Veriqa.Core.TransactionEngine.Domain.ChannelIdentity!>!
 Veriqa.Core.TransactionEngine.Identity.IIdentityResolutionService
 Veriqa.Core.TransactionEngine.Identity.IIdentityResolutionService.ResolveAsync(Veriqa.Core.TransactionEngine.Domain.ChannelIdentitySnapshot! snapshot, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Veriqa.Core.TransactionEngine.Common.Result<Veriqa.Core.TransactionEngine.Domain.ResolvedIdentitySnapshot!>!>!
-Veriqa.Core.TransactionEngine.Identity.IIdentityValueProtector
-Veriqa.Core.TransactionEngine.Identity.IIdentityValueProtector.Protect(string! value) -> string!
-Veriqa.Core.TransactionEngine.Identity.IIdentityValueProtector.TryUnprotect(string! protectedValue, out string? value) -> bool
 Veriqa.Core.TransactionEngine.Identity.IdentityMatchExpectations
 Veriqa.Core.TransactionEngine.MessageTemplates.CallerSlotValidator
 Veriqa.Core.TransactionEngine.MessageTemplates.CallerSlotValidator.CallerSlotValidator(Veriqa.Core.Configuration.IConfigurationResolver! resolver, Microsoft.Extensions.Logging.ILogger<Veriqa.Core.TransactionEngine.MessageTemplates.CallerSlotValidator!>? logger = null) -> void
@@ -605,6 +604,10 @@ Veriqa.Core.TransactionEngine.RestrictionPolicies.ChannelAdmissibilityVerdict.Is
 Veriqa.Core.TransactionEngine.RestrictionPolicies.ChannelAdmissibilityVerdict.ReasonCode.get -> string?
 Veriqa.Core.TransactionEngine.RestrictionPolicies.IChannelAdmissibilityCheck
 Veriqa.Core.TransactionEngine.RestrictionPolicies.IChannelAdmissibilityCheck.EvaluateAsync(Veriqa.Core.TransactionEngine.Domain.TransactionId transactionId, Veriqa.Core.TransactionEngine.Domain.ChannelIdentitySnapshot! identity, Veriqa.Core.Configuration.ResolutionContext! resolutionContext, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Veriqa.Core.TransactionEngine.RestrictionPolicies.ChannelAdmissibilityVerdict>
+Veriqa.Core.TransactionEngine.Security.IStoredValueProtector
+Veriqa.Core.TransactionEngine.Security.IStoredValueProtector.HasExplicitKeyLocation.get -> bool
+Veriqa.Core.TransactionEngine.Security.IStoredValueProtector.Protect(string! purpose, string! value) -> string!
+Veriqa.Core.TransactionEngine.Security.IStoredValueProtector.TryUnprotect(string! purpose, string! protectedValue, out string? value) -> bool
 Veriqa.Core.TransactionEngine.Services.ChannelTransactionFinalizer
 Veriqa.Core.TransactionEngine.Services.CreateTransactionRequest
 Veriqa.Core.TransactionEngine.Services.CreateTransactionRequest.AllowedChannelTypes.get -> System.Collections.Generic.IReadOnlyList<string!>?
@@ -671,6 +674,8 @@ Veriqa.Core.TransactionEngine.Services.OidcContext.CodeChallenge.get -> string?
 Veriqa.Core.TransactionEngine.Services.OidcContext.CodeChallenge.init -> void
 Veriqa.Core.TransactionEngine.Services.OidcContext.CodeChallengeMethod.get -> string?
 Veriqa.Core.TransactionEngine.Services.OidcContext.CodeChallengeMethod.init -> void
+Veriqa.Core.TransactionEngine.Services.OidcContext.DeviceAuthorization.get -> bool
+Veriqa.Core.TransactionEngine.Services.OidcContext.DeviceAuthorization.init -> void
 Veriqa.Core.TransactionEngine.Services.OidcContext.Nonce.get -> string?
 Veriqa.Core.TransactionEngine.Services.OidcContext.Nonce.init -> void
 Veriqa.Core.TransactionEngine.Services.OidcContext.OidcContext() -> void
@@ -686,14 +691,16 @@ Veriqa.Core.TransactionEngine.Services.OidcContext.State.get -> string?
 Veriqa.Core.TransactionEngine.Services.OidcContext.State.init -> void
 Veriqa.Core.TransactionEngine.Services.OidcContext.TenantId.get -> string?
 Veriqa.Core.TransactionEngine.Services.OidcContext.TenantId.init -> void
-Veriqa.Core.TransactionEngine.Services.OidcContext.TenantResolutionFailed.get -> bool
-Veriqa.Core.TransactionEngine.Services.OidcContext.TenantResolutionFailed.init -> void
 Veriqa.Core.TransactionEngine.Services.OidcContext.UiConfigCode.get -> string?
 Veriqa.Core.TransactionEngine.Services.OidcContext.UiConfigCode.init -> void
 Veriqa.Core.TransactionEngine.Services.OidcContext.UiLocale.get -> string?
 Veriqa.Core.TransactionEngine.Services.OidcContext.UiLocale.init -> void
 Veriqa.Core.TransactionEngine.Services.OidcContext.UiTimeZone.get -> string?
 Veriqa.Core.TransactionEngine.Services.OidcContext.UiTimeZone.init -> void
+Veriqa.Core.TransactionEngine.Services.OidcContext.LoginHint.get -> string?
+Veriqa.Core.TransactionEngine.Services.OidcContext.LoginHint.init -> void
+Veriqa.Core.TransactionEngine.Services.OidcContext.LoginHintFromConfidentialPar.get -> bool
+Veriqa.Core.TransactionEngine.Services.OidcContext.LoginHintFromConfidentialPar.init -> void
 Veriqa.Core.TransactionEngine.Services.TerminalTransactionOutcome
 Veriqa.Core.TransactionEngine.Services.TransactionContextExtensions
 Veriqa.Core.TransactionEngine.Services.TransactionRequestContext
@@ -708,6 +715,8 @@ Veriqa.Core.TransactionEngine.Services.TransactionRequestContext.UiLocale.get ->
 Veriqa.Core.TransactionEngine.Services.TransactionRequestContext.UiLocale.init -> void
 Veriqa.Core.TransactionEngine.Services.TransactionRequestContext.UiTimeZone.get -> string?
 Veriqa.Core.TransactionEngine.Services.TransactionRequestContext.UiTimeZone.init -> void
+Veriqa.Core.TransactionEngine.Services.TransactionRequestContext.LoginHint.get -> string?
+Veriqa.Core.TransactionEngine.Services.TransactionRequestContext.LoginHint.init -> void
 Veriqa.Core.TransactionEngine.Store.DuplicateIdempotencyKeyException
 Veriqa.Core.TransactionEngine.Store.DuplicateIdempotencyKeyException.DuplicateIdempotencyKeyException(string! scope, string! key, System.Exception? innerException = null) -> void
 Veriqa.Core.TransactionEngine.Store.DuplicateIdempotencyKeyException.Key.get -> string!
@@ -853,6 +862,7 @@ const Veriqa.Core.TransactionEngine.MessageTemplates.MessageTemplateNaturalKeys.
 const Veriqa.Core.TransactionEngine.MessageTemplates.MessageTemplateNaturalKeys.PromptApplicationOnly = "Confirm sign-in to \"{app}\"\n\nIf it was not you, decline the request." -> string!
 const Veriqa.Core.TransactionEngine.MessageTemplates.MessageTemplateNaturalKeys.PromptDefault = "Confirm sign-in\n\nIf it was not you, decline the request." -> string!
 const Veriqa.Core.TransactionEngine.MessageTemplates.MessageTemplateNaturalKeys.PromptFull = "Confirm sign-in to \"{app}\" — request at {requested_at} from {browser} on {os}, {region}\n\nIf it was not you, decline the request." -> string!
+const Veriqa.Core.TransactionEngine.MessageTemplates.MessageTemplateNaturalKeys.PromptRegionOnly = "Confirm sign-in to \"{app}\" — request at {requested_at} from {region}\n\nIf it was not you, decline the request." -> string!
 const Veriqa.Core.TransactionEngine.MessageTemplates.MessageTemplateNaturalKeys.PromptRequestTimeOnly = "Confirm sign-in to \"{app}\" — request at {requested_at}\n\nIf it was not you, decline the request." -> string!
 const Veriqa.Core.TransactionEngine.MessageTemplates.MessageTemplateNaturalKeys.PromptWithoutRegion = "Confirm sign-in to \"{app}\" — request at {requested_at} from {browser} on {os}\n\nIf it was not you, decline the request." -> string!
 const Veriqa.Core.TransactionEngine.MessageTemplates.MessageTemplateNaturalKeys.SignInWithoutLinkReply = "To keep sign-ins secure, this chat answers only a sign-in started from the sign-in page. Send the code shown on that page here, or scan its QR code again." -> string!
@@ -995,7 +1005,7 @@ static Veriqa.Core.TransactionEngine.Events.TransactionExpiredEvent.operator !=(
 static Veriqa.Core.TransactionEngine.Events.TransactionExpiredEvent.operator ==(Veriqa.Core.TransactionEngine.Events.TransactionExpiredEvent? left, Veriqa.Core.TransactionEngine.Events.TransactionExpiredEvent? right) -> bool
 static Veriqa.Core.TransactionEngine.Events.TransactionFailedEvent.operator !=(Veriqa.Core.TransactionEngine.Events.TransactionFailedEvent? left, Veriqa.Core.TransactionEngine.Events.TransactionFailedEvent? right) -> bool
 static Veriqa.Core.TransactionEngine.Events.TransactionFailedEvent.operator ==(Veriqa.Core.TransactionEngine.Events.TransactionFailedEvent? left, Veriqa.Core.TransactionEngine.Events.TransactionFailedEvent? right) -> bool
-static Veriqa.Core.TransactionEngine.Identity.IdentityMatchExpectations.Accept(System.Collections.Generic.IReadOnlyDictionary<string!, string!>! expectations, System.Collections.Generic.IReadOnlyList<Veriqa.Core.TransactionEngine.Configuration.ComparableIdentityType!>! declaredTypes, Veriqa.Core.TransactionEngine.Identity.IIdentityValueProtector! protector) -> Veriqa.Core.TransactionEngine.Common.Result<Veriqa.Core.TransactionEngine.Services.IdentityMatchState!>!
+static Veriqa.Core.TransactionEngine.Identity.IdentityMatchExpectations.Accept(System.Collections.Generic.IReadOnlyDictionary<string!, string!>! expectations, System.Collections.Generic.IReadOnlyList<Veriqa.Core.TransactionEngine.Configuration.ComparableIdentityType!>! declaredTypes, Veriqa.Core.TransactionEngine.Security.IStoredValueProtector! protector) -> Veriqa.Core.TransactionEngine.Common.Result<Veriqa.Core.TransactionEngine.Services.IdentityMatchState!>!
 static Veriqa.Core.TransactionEngine.MessageTemplates.CallerSlotValidator.Validate(string! kind, Veriqa.Core.TransactionEngine.MessageTemplates.MessageContract! contract, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! callerValues, Microsoft.Extensions.Logging.ILogger? logger) -> Veriqa.Core.TransactionEngine.Common.Result<Veriqa.Core.TransactionEngine.MessageTemplates.ValidatedCallerValues!>!
 static Veriqa.Core.TransactionEngine.MessageTemplates.MessageContract.Of(System.Collections.Generic.IReadOnlyList<Veriqa.Core.TransactionEngine.MessageTemplates.SlotDeclaration!>! slots) -> Veriqa.Core.TransactionEngine.MessageTemplates.MessageContract!
 static Veriqa.Core.TransactionEngine.MessageTemplates.MessageContract.Read(Veriqa.Core.TransactionEngine.MessageTemplates.MessageContractOptions! stated) -> Veriqa.Core.TransactionEngine.MessageTemplates.MessageContract!
@@ -1023,6 +1033,8 @@ static Veriqa.Core.TransactionEngine.Services.TransactionContextExtensions.GetTe
 static Veriqa.Core.TransactionEngine.Services.TransactionContextExtensions.GetUiConfigCode(this Veriqa.Core.TransactionEngine.Domain.Transaction! transaction) -> string?
 static Veriqa.Core.TransactionEngine.Services.TransactionContextExtensions.GetUiLocale(this Veriqa.Core.TransactionEngine.Domain.Transaction! transaction) -> string?
 static Veriqa.Core.TransactionEngine.Services.TransactionContextExtensions.GetUiTimeZone(this Veriqa.Core.TransactionEngine.Domain.Transaction! transaction) -> string?
+static Veriqa.Core.TransactionEngine.Services.TransactionContextExtensions.GetLoginHint(this Veriqa.Core.TransactionEngine.Domain.Transaction! transaction) -> string?
+static Veriqa.Core.TransactionEngine.Services.TransactionContextExtensions.IsLoginHintTrusted(this Veriqa.Core.TransactionEngine.Domain.Transaction! transaction) -> bool
 static Veriqa.Core.TransactionEngine.Services.TransactionContextExtensions.ToResolutionContext(this Veriqa.Core.TransactionEngine.Domain.Transaction! transaction, string? tenantId) -> Veriqa.Core.Configuration.ResolutionContext!
 static readonly Veriqa.Core.TransactionEngine.Domain.TransactionTypes.All -> System.Collections.Frozen.FrozenSet<string!>!
 Veriqa.Core.TransactionEngine.MessageTemplates.MessageTemplateTextPart.Text.init -> void
@@ -1123,6 +1135,8 @@ static Veriqa.Core.TransactionEngine.Events.TransactionClaimCompletionStepEvent.
 Veriqa.Core.TransactionEngine.Domain.Transaction.GetCurrentClaimCompletionStep() -> Veriqa.Core.TransactionEngine.Domain.ClaimCompletionStep?
 Veriqa.Core.TransactionEngine.Domain.Transaction.IsCompletingClaims() -> bool
 Veriqa.Core.TransactionEngine.Events.TransactionClaimCompletionStepEvent
+Veriqa.Core.TransactionEngine.Events.TransactionClaimCompletionStepEvent.AnswerBrowserBound.get -> bool
+Veriqa.Core.TransactionEngine.Events.TransactionClaimCompletionStepEvent.AnswerBrowserBound.init -> void
 Veriqa.Core.TransactionEngine.Events.TransactionClaimCompletionStepEvent.Equals(Veriqa.Core.TransactionEngine.Events.TransactionClaimCompletionStepEvent? other) -> bool
 Veriqa.Core.TransactionEngine.Events.TransactionClaimCompletionStepEvent.Step.get -> Veriqa.Core.TransactionEngine.Domain.ClaimCompletionStep
 Veriqa.Core.TransactionEngine.Events.TransactionClaimCompletionStepEvent.Step.init -> void
@@ -1180,6 +1194,8 @@ Veriqa.Core.TransactionEngine.Domain.ChannelSubjectBinding.AnswerBrowserBound.ge
 Veriqa.Core.TransactionEngine.Domain.ChannelSubjectBinding.AnswerBrowserBound.init -> void
 Veriqa.Core.TransactionEngine.Domain.ChannelSubjectBinding.ChannelType.get -> string!
 Veriqa.Core.TransactionEngine.Domain.ChannelSubjectBinding.ChannelType.init -> void
+Veriqa.Core.TransactionEngine.Domain.ChannelSubjectBinding.ContinuedInLinkTab.get -> bool
+Veriqa.Core.TransactionEngine.Domain.ChannelSubjectBinding.ContinuedInLinkTab.init -> void
 Veriqa.Core.TransactionEngine.Domain.ChannelSubjectBinding.ChannelUserId.get -> string!
 Veriqa.Core.TransactionEngine.Domain.ChannelSubjectBinding.ChannelUserId.init -> void
 Veriqa.Core.TransactionEngine.Domain.ChannelSubjectBinding.Equals(Veriqa.Core.TransactionEngine.Domain.ChannelSubjectBinding? other) -> bool
@@ -1257,3 +1273,47 @@ Veriqa.Core.TransactionEngine.Events.TransactionEventContext.ApplicationName.get
 Veriqa.Core.TransactionEngine.Events.TransactionEventContext.ApplicationName.init -> void
 Veriqa.Core.TransactionEngine.Events.TransactionEventContext.BrandName.get -> string?
 Veriqa.Core.TransactionEngine.Events.TransactionEventContext.BrandName.init -> void
+override Veriqa.Core.TransactionEngine.Store.MasterKeyRecord.Equals(object? obj) -> bool
+override Veriqa.Core.TransactionEngine.Store.MasterKeyRecord.GetHashCode() -> int
+override Veriqa.Core.TransactionEngine.Store.MasterKeyRecord.ToString() -> string!
+static Veriqa.Core.TransactionEngine.Store.MasterKeyRecord.operator ==(Veriqa.Core.TransactionEngine.Store.MasterKeyRecord? left, Veriqa.Core.TransactionEngine.Store.MasterKeyRecord? right) -> bool
+static Veriqa.Core.TransactionEngine.Store.MasterKeyRecord.operator !=(Veriqa.Core.TransactionEngine.Store.MasterKeyRecord? left, Veriqa.Core.TransactionEngine.Store.MasterKeyRecord? right) -> bool
+Veriqa.Core.TransactionEngine.Store.ITransactionStore.GetMasterKeyRecordAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Veriqa.Core.TransactionEngine.Store.MasterKeyRecord?>!
+Veriqa.Core.TransactionEngine.Store.ITransactionStore.KeepsMasterKeyRecord.get -> bool
+Veriqa.Core.TransactionEngine.Store.ITransactionStore.TryReplaceMasterKeyRecordAsync(Veriqa.Core.TransactionEngine.Store.MasterKeyRecord? expected, Veriqa.Core.TransactionEngine.Store.MasterKeyRecord? replacement, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Veriqa.Core.TransactionEngine.Store.MasterKeyRecord
+Veriqa.Core.TransactionEngine.Store.MasterKeyRecord.<Clone>$() -> Veriqa.Core.TransactionEngine.Store.MasterKeyRecord!
+Veriqa.Core.TransactionEngine.Store.MasterKeyRecord.Deconstruct(out string! KeyLabel, out string! SubjectAlgorithm, out System.DateTimeOffset EffectiveFrom) -> void
+Veriqa.Core.TransactionEngine.Store.MasterKeyRecord.EffectiveFrom.get -> System.DateTimeOffset
+Veriqa.Core.TransactionEngine.Store.MasterKeyRecord.EffectiveFrom.init -> void
+Veriqa.Core.TransactionEngine.Store.MasterKeyRecord.Equals(Veriqa.Core.TransactionEngine.Store.MasterKeyRecord? other) -> bool
+Veriqa.Core.TransactionEngine.Store.MasterKeyRecord.KeyLabel.get -> string!
+Veriqa.Core.TransactionEngine.Store.MasterKeyRecord.KeyLabel.init -> void
+Veriqa.Core.TransactionEngine.Store.MasterKeyRecord.MasterKeyRecord(string! KeyLabel, string! SubjectAlgorithm, System.DateTimeOffset EffectiveFrom) -> void
+Veriqa.Core.TransactionEngine.Store.MasterKeyRecord.SubjectAlgorithm.get -> string!
+Veriqa.Core.TransactionEngine.Store.MasterKeyRecord.SubjectAlgorithm.init -> void
+override Veriqa.Core.TransactionEngine.Identity.SubjectPseudonymRequest.Equals(object? obj) -> bool
+override Veriqa.Core.TransactionEngine.Identity.SubjectPseudonymRequest.GetHashCode() -> int
+override Veriqa.Core.TransactionEngine.Identity.SubjectPseudonymRequest.ToString() -> string!
+static Veriqa.Core.TransactionEngine.Identity.SubjectPseudonymRequest.operator ==(Veriqa.Core.TransactionEngine.Identity.SubjectPseudonymRequest? left, Veriqa.Core.TransactionEngine.Identity.SubjectPseudonymRequest? right) -> bool
+static Veriqa.Core.TransactionEngine.Identity.SubjectPseudonymRequest.operator !=(Veriqa.Core.TransactionEngine.Identity.SubjectPseudonymRequest? left, Veriqa.Core.TransactionEngine.Identity.SubjectPseudonymRequest? right) -> bool
+Veriqa.Core.TransactionEngine.Identity.ISubjectPseudonymCalculator
+Veriqa.Core.TransactionEngine.Identity.ISubjectPseudonymCalculator.CalculateAsync(Veriqa.Core.TransactionEngine.Identity.SubjectPseudonymRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Veriqa.Core.TransactionEngine.Common.Result<string!>!>!
+Veriqa.Core.TransactionEngine.Identity.SubjectPseudonymRequest
+Veriqa.Core.TransactionEngine.Identity.SubjectPseudonymRequest.<Clone>$() -> Veriqa.Core.TransactionEngine.Identity.SubjectPseudonymRequest!
+Veriqa.Core.TransactionEngine.Identity.SubjectPseudonymRequest.Deconstruct(out string? TenantId, out string! ApplicationId, out string? Group, out string! ChannelType, out string! ChannelUserId) -> void
+Veriqa.Core.TransactionEngine.Identity.SubjectPseudonymRequest.Equals(Veriqa.Core.TransactionEngine.Identity.SubjectPseudonymRequest? other) -> bool
+Veriqa.Core.TransactionEngine.Identity.SubjectPseudonymRequest.SubjectPseudonymRequest(string? TenantId, string! ApplicationId, string? Group, string! ChannelType, string! ChannelUserId) -> void
+Veriqa.Core.TransactionEngine.Identity.SubjectPseudonymRequest.ApplicationId.get -> string!
+Veriqa.Core.TransactionEngine.Identity.SubjectPseudonymRequest.ApplicationId.init -> void
+Veriqa.Core.TransactionEngine.Identity.SubjectPseudonymRequest.ChannelType.get -> string!
+Veriqa.Core.TransactionEngine.Identity.SubjectPseudonymRequest.ChannelType.init -> void
+Veriqa.Core.TransactionEngine.Identity.SubjectPseudonymRequest.ChannelUserId.get -> string!
+Veriqa.Core.TransactionEngine.Identity.SubjectPseudonymRequest.ChannelUserId.init -> void
+Veriqa.Core.TransactionEngine.Identity.SubjectPseudonymRequest.Group.get -> string?
+Veriqa.Core.TransactionEngine.Identity.SubjectPseudonymRequest.Group.init -> void
+Veriqa.Core.TransactionEngine.Identity.SubjectPseudonymRequest.TenantId.get -> string?
+Veriqa.Core.TransactionEngine.Identity.SubjectPseudonymRequest.TenantId.init -> void
+Veriqa.Core.TransactionEngine.CollectedClaims.ICollectedClaimsStore.ListSubjectsAsync(string? tenantId, string? after, int limit, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<string!>!>!
+Veriqa.Core.TransactionEngine.CollectedClaims.ICollectedClaimsStore.SupportsSubjectListing.get -> bool
+const Veriqa.Core.TransactionEngine.Domain.TransactionErrorCodes.IssuedSubjectUnavailable = "issued_subject_unavailable" -> string!

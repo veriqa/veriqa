@@ -7,7 +7,6 @@ using Veriqa.Core.ChannelAdapter.Abstractions;
 using Veriqa.Core.ChannelAdapter.Domain;
 using Veriqa.Core.ChannelAdapter.MultiTenancy;
 using Veriqa.Core.TransactionEngine.Domain;
-using Veriqa.Core.TransactionEngine.MessageTemplates;
 using Veriqa.Core.TransactionEngine.Services;
 
 namespace Veriqa.Core.ChannelAdapter.Pipeline;
@@ -129,7 +128,6 @@ internal sealed class ConfirmationPromptOrchestrator : IConfirmationPromptOrches
             transaction,
             new ConfirmationPromptRecipient(adapter.ChannelType, channelUserId, sender),
             recipientLocale,
-            MessageSurfaces.InChannel,
             cancellationToken);
 
         LogContextDiagnostics(adapter, promptContext);

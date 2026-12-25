@@ -294,6 +294,37 @@ internal sealed class HopModeSettings
     }
 
     /// <summary>
+    /// The hop mode of a channel for a sign-in started by a device (RFC 8628), for one act. The device shows
+    /// no sign-in window, so the phone has no other way into the channel than the hop route: hop is on
+    /// whatever its switch states, and the switch is not read here. The channel still has to be available to
+    /// the layer (<c>channels_enabled</c>), as for any channel (SPEC-025 HOP-124); the redirect style and the
+    /// base of hop URLs are the effective ones.
+    /// </summary>
+    /// <param name="context">Resolution context of the act, passed to the resolver as is.</param>
+    /// <param name="channelType">Type of the channel.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Hop mode of the channel.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="context"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="channelType"/> is empty.</exception>
+    public async ValueTask<HopChannelMode> ResolveDeviceSignInChannelAsync(
+        ResolutionContext context,
+        string channelType,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentException.ThrowIfNullOrWhiteSpace(channelType);
+
+        using var scope = new ConfigResolutionScope(context);
+
+        var redirectStyle = await _resolver.ResolveAsync(
+            HopModeConfigKeys.RedirectStyle, scope, ChannelPoint(channelType), cancellationToken);
+        var issuer = await _resolver.ResolveAsync(AuthServerConfigKeys.Issuer, scope, ConfigDimensionValues.None, cancellationToken);
+        var isAvailable = await _resolver.IsChannelEnabledAsync(context.TenantId, channelType, cancellationToken);
+
+        return new HopChannelMode(isAvailable, redirectStyle.Value, HopUrlForm.NormalizeBase(issuer.Value), HopPath);
+    }
+
+    /// <summary>
     /// What the hop mode captures and publishes, for one act (SPEC-025 HOP-128, HOP-129a).
     /// </summary>
     /// <param name="context">Resolution context of the act, passed to the resolver as is.</param>

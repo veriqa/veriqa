@@ -43,6 +43,11 @@ namespace Veriqa.Core.AuthServer.Endpoints;
 /// answering and the reading of a refused write.
 /// </para>
 /// <para>
+/// It is the surface of a sign-in started by a device (RFC 8628) as well: the device shows no pages of the
+/// core and no browser started the sign-in, so the question the callback asks a browser sign-in is asked
+/// here, on the phone, and so are the missing claims of SPEC-041 — the page leads to the form.
+/// </para>
+/// <para>
 /// It also takes the cancel button of the pages held by the session identifier (SPEC-007 UI-122) — "Cancel
 /// confirmation" of the entry page of a confirmation and "Cancel sign-in" or "Cancel confirmation" of the
 /// scanner page of the unified hop QR code: the same refusal the "No" records, the same receipt, under a
@@ -97,8 +102,8 @@ public static class TransactionConfirmEndpoint
         Unknown,
 
         /// <summary>
-        /// A transaction is there, but this page is not where it is answered: it is not a
-        /// confirmation, it carries no channel identity to sign an answer with, its answer is bound to
+        /// A transaction is there, but this page is not where it is answered: its question is asked
+        /// elsewhere, it carries no channel identity to sign an answer with, its answer is bound to
         /// another browser, or it is over for a reason other than its time — a decision on it is
         /// already recorded.
         /// </summary>
@@ -111,9 +116,16 @@ public static class TransactionConfirmEndpoint
         Expired,
 
         /// <summary>
-        /// A confirmation waiting for its answer here, still in time.
+        /// A transaction waiting for its answer here, still in time.
         /// </summary>
-        Answerable
+        Answerable,
+
+        /// <summary>
+        /// A sign-in started by a device that the user has confirmed and that went on to the missing claims
+        /// (SPEC-041 L91): it is collecting them, or has collected them and went through. Its page leads on
+        /// instead of asking again.
+        /// </summary>
+        CompletingClaims
     }
 
     /// <summary>
@@ -180,6 +192,7 @@ public static class TransactionConfirmEndpoint
         IAuthPageLanguageRegistry languageRegistry,
         IUserAgentNormalizer userAgentNormalizer,
         AuthPageSettingsResolver pageSettings,
+        IOutcomeReceiptText receiptText,
         ILoggerFactory loggerFactory,
         TimeProvider timeProvider)
     {
@@ -200,6 +213,15 @@ public static class TransactionConfirmEndpoint
         if (lookup.Transaction is not { } transaction)
         {
             return await UnavailableAsync(surface, cancellationToken);
+        }
+
+        if (lookup.Precondition is PagePrecondition.CompletingClaims)
+        {
+            return await AnswerClaimCompletionAsync(
+                httpContext,
+                transaction,
+                receiptText,
+                ForTransaction(surface, transaction, veriqaOptions, languageRegistry));
         }
 
         // The question is not asked after the TTL either — but the refusal stays the neutral page,
@@ -246,7 +268,7 @@ public static class TransactionConfirmEndpoint
         var watch = await WebConfirmPage.ResolveWatchAsync(httpContext, transaction, pageSettings, pathBase, timeProvider);
 
         var html = WebConfirmPage.Build(
-            WebConfirmPage.ForConfirmation(transaction, question),
+            WebConfirmPage.ForQuestionPage(transaction, question),
             sessionId: SessionIdMapper.ToSessionId(transaction.Id),
             antiforgeryFormFieldName: tokens.FormFieldName,
             antiforgeryToken: tokens.RequestToken,
@@ -304,6 +326,12 @@ public static class TransactionConfirmEndpoint
 
         surface = ForTransaction(surface, transaction, veriqaOptions, languageRegistry);
 
+        // A repeated "Yes" changes nothing and is sent where the first one went (SPEC-041 L91).
+        if (lookup.Precondition is PagePrecondition.CompletingClaims)
+        {
+            return SeeOtherToQuestionPage(httpContext, transaction);
+        }
+
         if (lookup.Precondition is not PagePrecondition.Answerable)
         {
             await ExpireAtLateDecisionAsync(lookup.Precondition, transaction, transactionService);
@@ -315,6 +343,8 @@ public static class TransactionConfirmEndpoint
         // The one server-side finalization sequence: confirm → resolve identity → complete, with the
         // compensation that belongs to it. The snapshot is the channel's, taken when the user entered
         // the channel; "Yes" is what authorizes turning it into a completed transaction.
+        // CancellationToken.None, as on the callback of a browser sign-in: a finalization cancelled between its
+        // confirmation and its completion would bypass that compensation.
         var finalizeResult = await ChannelTransactionFinalizer.ConfirmAndCompleteAsync(
             transaction.ChannelIdentitySnapshot!,
             transaction.Id,
@@ -322,7 +352,16 @@ public static class TransactionConfirmEndpoint
             identityResolutionService,
             transaction.ConcurrencyToken,
             journal.Logger,
-            cancellationToken);
+            CancellationToken.None);
+
+        // A parallel "Yes" set the claims completion mark first, so this answer is a repeated one.
+        if (finalizeResult.IsFailure
+            && CoreQuestionPage.IsDeviceSignIn(transaction)
+            && string.Equals(
+                finalizeResult.Error.Code, TransactionErrorCodes.ClaimCompletionInProgress, StringComparison.Ordinal))
+        {
+            return SeeOtherToQuestionPage(httpContext, transaction);
+        }
 
         if (finalizeResult.IsFailure)
         {
@@ -337,7 +376,15 @@ public static class TransactionConfirmEndpoint
                 cancellationToken);
         }
 
+        // "Yes" set the claims completion mark instead of confirming (SPEC-041 L91): the sign-in of a device
+        // waits for its missing claims, and the question page leads to them. A confirmation collects none.
+        if (finalizeResult.Value.IsCompletingClaims())
+        {
+            return SeeOtherToQuestionPage(httpContext, transaction);
+        }
+
         await ReportToChatAsync(httpContext, finalizeResult.Value);
+        await PerformCompletionBehaviorAsync(httpContext, finalizeResult.Value);
 
         // The moment of the outcome is the one the completion wrote down: the finalizer returns the
         // fresh instance, and the one read before the call is the stale one.
@@ -387,6 +434,12 @@ public static class TransactionConfirmEndpoint
         }
 
         surface = ForTransaction(surface, transaction, veriqaOptions, languageRegistry);
+
+        // The sign-in of a device was already confirmed and went on to its claims: this "No" is a late one.
+        if (lookup.Precondition is PagePrecondition.CompletingClaims)
+        {
+            return SeeOtherToQuestionPage(httpContext, transaction);
+        }
 
         // Expiry is answered BEFORE the "No" is written down, because writing it does not check: the
         // decline path fails a transaction that is merely not terminal, so a "No" pressed after the
@@ -570,6 +623,89 @@ public static class TransactionConfirmEndpoint
     }
 
     /// <summary>
+    /// Performs the post-completion action of a sign-in this page has completed, in the channel the user came
+    /// through (SPEC-012 §4.9) — after the receipt of the chat, as on the callback of a browser sign-in. A
+    /// confirmation has no such action. A host that composes no channel contour has no performer.
+    /// CancellationToken.None — a browser that goes away must not cancel a message of a completed sign-in.
+    /// </summary>
+    /// <param name="httpContext">Current request.</param>
+    /// <param name="completed">The transaction as the finalization returned it.</param>
+    /// <returns>The completed operation.</returns>
+    private static async Task PerformCompletionBehaviorAsync(HttpContext httpContext, Transaction completed)
+    {
+        if (CoreQuestionPage.IsDeviceSignIn(completed)
+            && httpContext.RequestServices.GetService<ICompletionBehaviorDispatcher>() is { } completionBehavior)
+        {
+            await completionBehavior.DispatchAsync(completed, CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// Sends the browser to the question page of the transaction with <c>303 See Other</c>: the page shows the
+    /// transaction as it stands (post/redirect/get).
+    /// </summary>
+    /// <param name="httpContext">Current request.</param>
+    /// <param name="transaction">The transaction, one the question page asks about.</param>
+    /// <returns>An empty 303 result carrying the address of the page, path base included.</returns>
+    private static IResult SeeOtherToQuestionPage(HttpContext httpContext, Transaction transaction)
+    {
+        httpContext.Response.Headers.Location =
+            $"{httpContext.Request.PathBase}{TransactionPageContextBuilder.ConfirmationQuestionUrl(transaction)}";
+
+        return Results.StatusCode(StatusCodes.Status303SeeOther);
+    }
+
+    /// <summary>
+    /// Answers the question page of a sign-in started by a device past its "Yes": the receipt of a sign-in
+    /// that went through, the form of the missing claims where this page is the one to open it, or the waiting
+    /// state of the completion.
+    /// </summary>
+    /// <remarks>
+    /// The form is opened by the form token, as on every phone (SPEC-041 N78): the page issues it and sends the
+    /// browser to the form. The surface tells the two owners of the token apart — the one stated as the sign-in
+    /// page is opened here, the one of the device that confirmed the sign-in belongs to the mail page or to the
+    /// link in the chat. The token is issued once; a page loaded after it waits for the outcome.
+    /// </remarks>
+    /// <param name="httpContext">Current request.</param>
+    /// <param name="transaction">The sign-in, confirmed into the claims completion.</param>
+    /// <param name="receiptText">Port the terminal wording comes from.</param>
+    /// <param name="surface">Render context of this transaction's pages.</param>
+    /// <returns>The answer.</returns>
+    private static async Task<IResult> AnswerClaimCompletionAsync(
+        HttpContext httpContext,
+        Transaction transaction,
+        IOutcomeReceiptText receiptText,
+        ConfirmSurface surface)
+    {
+        if (!transaction.IsCompletingClaims())
+        {
+            return await ReceiptAsync(
+                TransactionOutcome.Confirmed, transaction, transaction.UpdatedAt, receiptText,
+                surface, httpContext.RequestAborted);
+        }
+
+        var services = httpContext.RequestServices;
+
+        // CancellationToken.None: the token lives only in the address this answer carries, so a write made for
+        // an aborted request must not be told apart from a refused one.
+        if (transaction.ClaimCompletion is { Surface: WebStepSurface.InitiatingPage, FormTokenHash: null }
+            && await services.GetRequiredService<IClaimCompletionCrossDevicePage>()
+                .TryIssueFormPathAsync(httpContext, transaction.Id, CancellationToken.None) is { } formPath)
+        {
+            CorePageCaching.Forbid(httpContext.Response);
+            httpContext.Response.Headers.Location = formPath;
+
+            return Results.StatusCode(StatusCodes.Status303SeeOther);
+        }
+
+        return await services.GetRequiredService<ClaimCompletionPageResponder>().RespondOnQuestionPageAsync(
+            httpContext,
+            transaction,
+            TransactionPageContextBuilder.ConfirmationQuestionUrl(transaction)!,
+            surface.RequestLanguage);
+    }
+
+    /// <summary>
     /// Gathers what the surface renders with, before anything is known about a transaction.
     /// </summary>
     /// <param name="httpContext">Request context.</param>
@@ -655,7 +791,7 @@ public static class TransactionConfirmEndpoint
 
     /// <summary>
     /// The single precondition of answering, shared by the question and by both answers: the
-    /// identifier parses, the transaction exists, it is a confirmation, an answer bound to a browser
+    /// identifier parses, the transaction exists, its question is asked here, an answer bound to a browser
     /// comes from that browser, the core is waiting for an answer on its own page for it, and its
     /// lifetime has not run out.
     /// </summary>
@@ -693,11 +829,11 @@ public static class TransactionConfirmEndpoint
             return new AnswerableLookup(PagePrecondition.Unknown, null);
         }
 
-        // A sign-in has its own path and its own confirmation page; and a confirmation nobody entered
-        // a channel for has no identity to sign the answer with, so this page was never addressed for
-        // it. Asked BEFORE the state, and deliberately: whatever the transaction has since run into,
+        // A browser sign-in has its own path and its own confirmation page; and a transaction nobody
+        // entered a channel for has no identity to sign the answer with, so this page was never addressed
+        // for it. Asked BEFORE the state, and deliberately: whatever the transaction has since run into,
         // an expiry of THIS page is not what happened to a transaction it was never asked about.
-        if (!string.Equals(transaction.Type, TransactionTypes.Confirmation, StringComparison.Ordinal)
+        if (!CoreQuestionPage.Asks(transaction)
             || transaction.ChannelIdentitySnapshot is null)
         {
             return new AnswerableLookup(PagePrecondition.NotAnswerable, transaction);
@@ -711,6 +847,16 @@ public static class TransactionConfirmEndpoint
             && !answerMark.IsPresentFor(request, transaction))
         {
             return new AnswerableLookup(PagePrecondition.NotAnswerable, transaction);
+        }
+
+        // Past the "Yes" of a device sign-in that went on to its missing claims: a confirmation never does.
+        // A completion that failed or ran out is a transaction that is over, as any other below.
+        if (transaction.ClaimCompletion is not null
+            && CoreQuestionPage.IsDeviceSignIn(transaction)
+            && (transaction.State is TransactionState.Confirmed or TransactionState.Completed
+                || (transaction.IsCompletingClaims() && !transaction.IsExpired(timeProvider.GetUtcNow()))))
+        {
+            return new AnswerableLookup(PagePrecondition.CompletingClaims, transaction);
         }
 
         // WHY the transaction is over is what the two codes tell apart. The cleanup — or a decision
@@ -838,7 +984,7 @@ public static class TransactionConfirmEndpoint
     /// else — including opening the question page after the TTL — gets the neutral page.
     /// </remarks>
     /// <param name="precondition">What the precondition found; never
-    /// <see cref="PagePrecondition.Answerable"/>.</param>
+    /// <see cref="PagePrecondition.Answerable"/> nor <see cref="PagePrecondition.CompletingClaims"/>.</param>
     /// <param name="transaction">Transaction the request named.</param>
     /// <param name="receiptText">Port the terminal wording comes from.</param>
     /// <param name="surface">Render context of this transaction's pages.</param>
@@ -1130,7 +1276,7 @@ public static class TransactionConfirmEndpoint
                 transaction.Type,
                 transaction.ConfirmationSnapshot?.ActionType,
                 transaction.ChannelIdentitySnapshot?.ChannelType,
-                transaction.InitiatorContextSnapshot?.DeviceType),
+                CoreQuestionPage.ReturnDeviceType(transaction)),
             surface.PageLanguage,
             // The zone the transaction states, beside the language the page is served in: one pair,
             // read off the transaction the same way every other consumer of it reads the zone.

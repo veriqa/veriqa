@@ -49,6 +49,28 @@ authServer.ConfigureTransactionEngine(te =>
             .MigrationsHistoryTable(CollectedClaimsMigrationDefaults.MigrationsHistoryTable))));
 ```
 
+### Protection of the stored records
+
+When the master key is set at `Veriqa:Security:MasterKey` and the ASP.NET Core Data Protection key ring
+has an explicit location (in the Veriqa auth server, `Veriqa:DataProtection:KeysDirectory` or
+`Veriqa:DataProtection:RedisConnectionString`), Veriqa protects the store:
+
+- a record is kept under an 80-character record key that starts with `pk1.`, not under
+  `channel_type:channel_user_id`;
+- every collected value is stored encrypted.
+
+Without the master key, or without an explicit key ring location, the records are stored in the open as
+before, and with the master key set the start-up log warns about it. Keep the key ring permanently,
+together with its old keys: a value encrypted with a lost key is asked for again.
+
+After each start of the host, Veriqa moves the records stored in the open before the protection was
+turned on into the protected form. The move cannot be undone: if the key ring location is removed
+later, the protected records are no longer found, and the values are asked again and stored in the open.
+
+When a change of the master key or its removal is confirmed at `Veriqa:Security:KeyChangeConfirmation`,
+at start-up Veriqa deletes the records kept under the previous key, together with the subjects issued
+for them: the new key cannot find them. Open records and records under the current key stay.
+
 ## Provider requirement
 
 The one-time hop observation writes (`TryMarkHopObservationAsync`, `TryAttachScannerContextAsync`,

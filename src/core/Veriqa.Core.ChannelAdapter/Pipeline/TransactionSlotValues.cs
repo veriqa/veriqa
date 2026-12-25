@@ -48,18 +48,13 @@ internal static class TransactionSlotValues
     /// <param name="contract">Contract of the message being rendered.</param>
     /// <param name="outcomeMoment">Moment the transaction ended; null when the render point states
     /// none.</param>
-    /// <param name="surface">Surface the message is shown on (<see cref="MessageSurfaces"/>,
-    /// <see cref="OutcomeReceiptSurfaces"/>); it decides whether the identity of the channel account may
-    /// be stated at all (<see cref="WithholdsChannelIdentity"/>).</param>
     /// <returns>Slot name → value.</returns>
     public static Dictionary<string, object?> Of(
         TransactionSlotSource? source,
         MessageContract contract,
-        DateTimeOffset? outcomeMoment,
-        string surface)
+        DateTimeOffset? outcomeMoment)
     {
         ArgumentNullException.ThrowIfNull(contract);
-        ArgumentNullException.ThrowIfNull(surface);
 
         var values = new Dictionary<string, object?>(StringComparer.Ordinal);
 
@@ -87,11 +82,7 @@ internal static class TransactionSlotValues
                 }
             }
 
-            if (!WithholdsChannelIdentity(source.TransactionType, surface))
-            {
-                AddChannelIdentity(values, source.ChannelIdentity);
-            }
-
+            AddChannelIdentity(values, source.ChannelIdentity);
             AddMoment(values, SlotNames.RequestedAt, source.RequestedAt);
         }
 
@@ -173,35 +164,6 @@ internal static class TransactionSlotValues
             values[SlotNames.BrandName] = new NaturalKeySlotValue(naturalKey);
         }
     }
-
-    /// <summary>
-    /// Whether the identity of the channel account is withheld from a text: a confirmation transaction
-    /// (<c>Type = confirmation</c>) whose text is shown anywhere but inside the channel — a page of the core
-    /// (the interaction page, the pages of a hop, the question page and its receipt), the confirmation page
-    /// of the Email adapter included. The pages are not told apart: any surface other than an in-channel one
-    /// is a page, an unknown surface among them. The channel name and the name of its chat are not withheld.
-    /// </summary>
-    /// <remarks>
-    /// Two grounds, and they are not the same kind:
-    /// <list type="bullet">
-    /// <item><description>a technical one: a page of a confirmation is not bound to a browser by a mark,
-    /// any holder of the <c>session_id</c> opens it, so a page has no one to name the account to — the
-    /// technical reason the "sign-in and confirmation are one user flow" rule requires of any difference
-    /// between the two;</description></item>
-    /// <item><description>for the Email page with <c>AnswerBrowserBound</c>, which IS bound to a browser,
-    /// it is a decision of the human of 2026-10-26, not a technical reason.</description></item>
-    /// </list>
-    /// A sign-in states the account on every surface. Rolling the exception back is removing this member
-    /// and its call, nothing else.
-    /// </remarks>
-    /// <param name="transactionType">Type of the transaction; null when the render point does not know it.</param>
-    /// <param name="surface">Surface the text is shown on.</param>
-    /// <returns><c>true</c> — the masked identity slots get no value.</returns>
-    private static bool WithholdsChannelIdentity(string? transactionType, string surface) =>
-        string.Equals(transactionType, TransactionTypes.Confirmation, StringComparison.Ordinal)
-        && surface is not (MessageSurfaces.InChannel
-            or OutcomeReceiptSurfaces.InChannelMessenger
-            or OutcomeReceiptSurfaces.InChannelPlain);
 
     /// <summary>
     /// Adds the masked identity of a channel account — the email address, the phone number, the username

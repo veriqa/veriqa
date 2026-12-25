@@ -19,9 +19,10 @@ namespace Veriqa.Core.AuthServer.Infrastructure;
 /// <para>
 /// The shipped implementation reads the relying party attribution for one thing only — the effective
 /// catalog of scopes and claims of that relying party, which gates the claims it declares (SPEC-041
-/// R21). The subject it issues is global across relying parties, which is a property of the Veriqa
-/// contract. A substituted mapper is the place where a pairwise subject or an enrichment from the
-/// integrator's directory belongs.
+/// R21). The subject it issues is the one it is handed: for an application with pseudonyms on that is
+/// the pseudonym already (SPEC-046 R1). A substituted mapper is the place for an enrichment from the
+/// integrator's directory; a subject of the integrator's own calculation belongs to
+/// <see cref="Veriqa.Core.TransactionEngine.Identity.ISubjectPseudonymCalculator"/>.
 /// </para>
 /// </summary>
 public sealed class ClaimsMapper : IClaimsMapper

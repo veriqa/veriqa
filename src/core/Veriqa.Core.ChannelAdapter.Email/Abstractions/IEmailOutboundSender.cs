@@ -49,4 +49,33 @@ public interface IEmailOutboundSender
         Task.FromResult(EmailSendResult.Fail(
             EmailAdapterConstants.ErrorCodeDeliveryFailed,
             "This delivery provider does not send the mails of the claims completion."));
+
+    /// <summary>
+    /// Whether this provider sends the mails of the post-completion action of a sign-in — the welcome
+    /// message and the redirect (SPEC-016 EM-220). A provider that does not leaves these actions of the
+    /// Email channel without a mail: the sign-in itself is not affected.
+    /// </summary>
+    /// <remarks>
+    /// The default answers <c>false</c>, so a provider written before these mails existed keeps
+    /// compiling and is simply not asked to send them.
+    /// </remarks>
+    bool SupportsPostLoginEmail => false;
+
+    /// <summary>
+    /// Sends a mail of the post-completion action of a sign-in. The body is ready: the provider only
+    /// transports it.
+    /// </summary>
+    /// <remarks>
+    /// The default refuses the send; it is reached only by a provider that answers
+    /// <see cref="SupportsPostLoginEmail"/> with <c>false</c>, which is never asked to send.
+    /// </remarks>
+    /// <param name="message">Recipient and the ready mail.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The email send result.</returns>
+    Task<EmailSendResult> SendPostLoginEmailAsync(
+        EmailPostLoginMessage message,
+        CancellationToken cancellationToken) =>
+        Task.FromResult(EmailSendResult.Fail(
+            EmailAdapterConstants.ErrorCodeDeliveryFailed,
+            "This delivery provider does not send the mails of the post-completion action."));
 }

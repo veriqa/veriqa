@@ -4,7 +4,11 @@
 using Veriqa.Core.AuthServer.Configuration.Enums;
 using Veriqa.Core.ChannelAdapter.Abstractions;
 using Veriqa.Core.ChannelAdapter.Constants;
+using Veriqa.Core.ChannelAdapter.MultiTenancy;
+using Veriqa.Core.ChannelAdapter.Pipeline;
+using Veriqa.Core.ChannelAdapter.UI;
 using Veriqa.Core.Configuration;
+using Veriqa.Core.TransactionEngine.Domain;
 
 namespace Veriqa.Core.AuthServer.HopMode;
 
@@ -35,17 +39,29 @@ internal sealed class HopChannelModes
     private readonly IEnumerable<IChannelAdapter> _channelAdapters;
 
     /// <summary>
+    /// Resolver of the effective confirmation surface — whether the question of a sign-in started by a device
+    /// needs a page of the core on the phone.
+    /// </summary>
+    private readonly IEffectiveConfirmationSurfaceResolver _surfaceResolver;
+
+    /// <summary>
     /// Creates the answer.
     /// </summary>
     /// <param name="settings">The reading of the effective hop settings.</param>
     /// <param name="channelAdapters">Adapters of the registered channels.</param>
-    public HopChannelModes(HopModeSettings settings, IEnumerable<IChannelAdapter> channelAdapters)
+    /// <param name="surfaceResolver">Resolver of the effective confirmation surface.</param>
+    public HopChannelModes(
+        HopModeSettings settings,
+        IEnumerable<IChannelAdapter> channelAdapters,
+        IEffectiveConfirmationSurfaceResolver surfaceResolver)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(channelAdapters);
+        ArgumentNullException.ThrowIfNull(surfaceResolver);
 
         _settings = settings;
         _channelAdapters = channelAdapters;
+        _surfaceResolver = surfaceResolver;
     }
 
     /// <summary>
@@ -258,6 +274,47 @@ internal sealed class HopChannelModes
         return StartsByCodeOnly(adapter)
             ? _settings.ResolveCodeChannelAsync(context, adapter.ChannelType, cancellationToken)
             : _settings.ResolveChannelAsync(context, adapter.ChannelType, cancellationToken);
+    }
+
+    /// <summary>
+    /// The hop mode a presented token of a channel is judged by: the mode of the channel in the ownership
+    /// context of the transaction, and for a sign-in started by a device — hop on whatever its switch states
+    /// (<see cref="HopModeSettings.ResolveDeviceSignInChannelAsync"/>).
+    /// </summary>
+    /// <remarks>
+    /// Where the question of such a sign-in is asked on a page of the core, the answer is a page even under
+    /// the style <c>Direct</c>: the redirect would leave no page on the phone to ask it, and the device shows
+    /// none.
+    /// </remarks>
+    /// <param name="transaction">The transaction the token names.</param>
+    /// <param name="adapter">Adapter of the channel.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Hop mode of the channel for the act.</returns>
+    public async ValueTask<HopChannelMode> ResolveForPresentationAsync(
+        Transaction transaction,
+        IChannelAdapter adapter,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        ArgumentNullException.ThrowIfNull(adapter);
+
+        var context = TransactionResolutionContext.For(transaction);
+
+        if (!CoreQuestionPage.IsDeviceSignIn(transaction) || StartsByCodeOnly(adapter))
+        {
+            return await ResolveAsync(context, adapter, cancellationToken);
+        }
+
+        var mode = await _settings.ResolveDeviceSignInChannelAsync(context, adapter.ChannelType, cancellationToken);
+
+        if (AnswersByPage(mode)
+            || await _surfaceResolver.ResolveEffectiveSurfaceAsync(transaction, adapter, cancellationToken)
+                is not ConfirmationSurface.OnWebPage)
+        {
+            return mode;
+        }
+
+        return mode with { RedirectStyle = HopRedirectStyle.Interstitial };
     }
 
     /// <summary>

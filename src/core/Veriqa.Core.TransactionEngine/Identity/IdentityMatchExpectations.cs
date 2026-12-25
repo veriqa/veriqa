@@ -6,6 +6,7 @@ using System.Collections.Frozen;
 using Veriqa.Core.TransactionEngine.Common;
 using Veriqa.Core.TransactionEngine.Configuration;
 using Veriqa.Core.TransactionEngine.Domain;
+using Veriqa.Core.TransactionEngine.Security;
 using Veriqa.Core.TransactionEngine.Services;
 
 namespace Veriqa.Core.TransactionEngine.Identity;
@@ -32,12 +33,12 @@ public static class IdentityMatchExpectations
     /// </remarks>
     /// <param name="expectations">Stated expectations: type name → expected value.</param>
     /// <param name="declaredTypes">Comparable types the effective configuration declares.</param>
-    /// <param name="protector">Reversible protection of the values.</param>
+    /// <param name="protector">Reversible protection of the stored values.</param>
     /// <returns>The container to store, or the refusal of the operation.</returns>
     public static Result<IdentityMatchState> Accept(
         IReadOnlyDictionary<string, string> expectations,
         IReadOnlyList<ComparableIdentityType> declaredTypes,
-        IIdentityValueProtector protector)
+        IStoredValueProtector protector)
     {
         ArgumentNullException.ThrowIfNull(expectations);
         ArgumentNullException.ThrowIfNull(declaredTypes);
@@ -62,7 +63,7 @@ public static class IdentityMatchExpectations
                     "An expected identity value has no canonical form under the rule of its type.");
             }
 
-            accepted[typeName] = protector.Protect(normalized);
+            accepted[typeName] = protector.Protect(StoredValuePurposes.IdentityMatchExpectations, normalized);
         }
 
         return Result<IdentityMatchState>.Success(new IdentityMatchState

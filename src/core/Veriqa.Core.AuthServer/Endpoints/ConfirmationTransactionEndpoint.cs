@@ -22,6 +22,7 @@ using Veriqa.Core.TransactionEngine.Configuration;
 using Veriqa.Core.TransactionEngine.Domain;
 using Veriqa.Core.TransactionEngine.Identity;
 using Veriqa.Core.TransactionEngine.MessageTemplates;
+using Veriqa.Core.TransactionEngine.Security;
 using Veriqa.Core.TransactionEngine.Services;
 
 namespace Veriqa.Core.AuthServer.Endpoints;
@@ -57,6 +58,11 @@ public static class ConfirmationTransactionEndpoint
         + MessageTemplatesOptions.SectionName + " is the core level and declares none.";
 
     /// <summary>
+    /// Detail of a confirmation the server could not create; it reaches the caller, so it names no cause.
+    /// </summary>
+    private const string CreationFailedDetail = "Failed to create the transaction. Try again later.";
+
+    /// <summary>
     /// Registers the confirmation creation endpoint.
     /// </summary>
     /// <param name="endpoints">Endpoint route builder.</param>
@@ -69,7 +75,8 @@ public static class ConfirmationTransactionEndpoint
         var builder = endpoints.MapPost(OidcEndpoints.ConfirmationTransaction, HandleCreateAsync)
             .RequireAuthorization(policy =>
                 policy.AddAuthenticationSchemes(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)
-                      .RequireAuthenticatedUser());
+                      .RequireAuthenticatedUser())
+            .WithMetadata(new ServerApiTransportMetadata());
 
         if (!string.IsNullOrEmpty(rateLimitPolicyName))
         {
@@ -95,7 +102,7 @@ public static class ConfirmationTransactionEndpoint
         HopQrContent hopQrContent,
         IQrModuleMatrixSource qrMatrixSource,
         IConfigurationResolver configResolver,
-        IIdentityValueProtector identityValueProtector,
+        IStoredValueProtector storedValueProtector,
         IOptions<OidcServerOptions> serverOptions,
         ILoggerFactory loggerFactory)
     {
@@ -120,8 +127,16 @@ public static class ConfirmationTransactionEndpoint
         // and the tenant is the one the client belongs to. No ambient tenant scope is open on this HTTP
         // path, so the tenant is resolved here, once, and stored on the transaction below; every later
         // reader takes it from there. A client stating no tenant answers null — the single default
-        // tenant of a self-hosted installation.
-        var tenantId = await ClientTenantLookup.ResolveAsync(httpContext, clientId, logger);
+        // tenant of a self-hosted installation. A resolver that failed refuses the creation here, as it
+        // refuses a sign-in: a transaction always carries its tenant, so one the server could not name is
+        // not created. The failure is the server's, not the caller's, and answers like an unavailable store.
+        var tenantResolution = await ClientTenantLookup.ResolveWithOutcomeAsync(httpContext, clientId, logger);
+        if (tenantResolution.Failed)
+        {
+            return CreationFailed(OidcErrorCodes.TransactionCreationFailed);
+        }
+
+        var tenantId = tenantResolution.TenantId;
 
         // Step 3 — ui_config: the record has to exist in the catalog and be allowed to the application.
         var uiConfig = await UiConfigSelectorResolver.ResolveAsync(
@@ -252,7 +267,7 @@ public static class ConfirmationTransactionEndpoint
             var accepted = IdentityMatchExpectations.Accept(
                 request.ExpectedIdentities,
                 declaredTypes.Value ?? [],
-                identityValueProtector);
+                storedValueProtector);
 
             if (accepted.IsFailure)
             {
@@ -296,7 +311,9 @@ public static class ConfirmationTransactionEndpoint
                 BrandName = brandName,
                 UiLocale = request.Locale,
                 UiTimeZone = timeZone,
-                UiConfigCode = uiConfig.Selector
+                UiConfigCode = uiConfig.Selector,
+                // Optional: a value the parameter does not keep is dropped, not refused.
+                LoginHint = LoginHintParameter.Accept(request.LoginHint)
             },
             RequestedChannelType = request.RequestedChannelType,
             AllowedChannelTypes = request.AllowedChannelTypes,
@@ -327,10 +344,7 @@ public static class ConfirmationTransactionEndpoint
                     result.Error.Code,
                     result.Error.Message);
 
-                return Results.Problem(
-                    detail: "Failed to create the transaction. Try again later.",
-                    statusCode: StatusCodes.Status500InternalServerError,
-                    title: result.Error.Code);
+                return CreationFailed(result.Error.Code);
             }
 
             return Failure(result.Error.Code, result.Error.Message);
@@ -468,5 +482,17 @@ public static class ConfirmationTransactionEndpoint
         Results.Problem(
             detail: detail,
             statusCode: StatusCodes.Status400BadRequest,
+            title: code);
+
+    /// <summary>
+    /// Builds the Problem Details answer of a creation the server could not carry out: the fault is the
+    /// server's, so the caller is told to try again later and nothing of the cause.
+    /// </summary>
+    /// <param name="code">Error code.</param>
+    /// <returns>The 500 answer.</returns>
+    private static IResult CreationFailed(string code) =>
+        Results.Problem(
+            detail: CreationFailedDetail,
+            statusCode: StatusCodes.Status500InternalServerError,
             title: code);
 }

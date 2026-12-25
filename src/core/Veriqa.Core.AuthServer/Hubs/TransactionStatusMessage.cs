@@ -47,9 +47,20 @@ public sealed class TransactionStatusMessage
 
     /// <summary>
     /// Whether the answer on the core question page is taken only from the browser the channel identity
-    /// was attached from; set only when <see cref="Status"/> is <c>AwaitingWebConfirmation</c>. The
-    /// question is then already open in that browser, so a page following the transaction stays where it
-    /// is instead of leaving for a question it would not be let to answer.
+    /// was attached from; set only when <see cref="Status"/> is <c>AwaitingWebConfirmation</c> or
+    /// <c>ClaimCompletion</c>. The question, and the form of the missing claims after it, is then open in
+    /// that browser, so a page following the transaction stays where it is instead of leaving for a page
+    /// that would refuse it.
     /// </summary>
     public bool AnswerBrowserBound { get; init; }
+
+    /// <summary>
+    /// true — the sign-in went on in the tab of the e-mail link (same browser); a page following the transaction stays where it is.
+    /// </summary>
+    /// <remarks>
+    /// Set on every status of a sign-in that carries the mark (SPEC-016 EM-218); it matters with
+    /// <c>AwaitingWebConfirmation</c>, <c>ClaimCompletion</c>, <c>Completed</c> and <c>Failed</c> — the statuses
+    /// a page would otherwise leave for the callback on, which the tab of the link is heading for (SPEC-007 UI-136).
+    /// </remarks>
+    public bool ContinuedInLinkTab { get; init; }
 }

@@ -277,7 +277,12 @@ public interface ITransactionService
     /// <param name="resolvedIdentity">Final resolved identity.</param>
     /// <param name="concurrencyToken">Optimistic concurrency token.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Result with the updated transaction or an error.</returns>
+    /// <returns>
+    /// Result with the updated transaction or an error. The relying party expects a declared type compared
+    /// with <c>sub</c> and the <c>sub</c> the application receives cannot be calculated, whatever claims mapper
+    /// is registered — a failure with <see cref="TransactionErrorCodes.IssuedSubjectUnavailable"/>,
+    /// the transaction left as it was.
+    /// </returns>
     Task<Result<Transaction>> CompleteTransactionAsync(
         TransactionId id,
         ResolvedIdentitySnapshot resolvedIdentity,

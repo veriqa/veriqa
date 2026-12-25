@@ -285,6 +285,16 @@ public sealed class ChannelInboundProcessor
     internal static IDisposable OpenAction() => ChannelAdmissionScope.Open();
 
     /// <summary>
+    /// Opens, for the rest of a request of the page of a link of a letter, the scope in which the write that
+    /// attaches the mailbox to the sign-in or confirms it also marks the sign-in as gone on in the tab of that
+    /// link (<see cref="LinkTabContinuationScope"/>, SPEC-016 EM-218) — in that same write.
+    /// </summary>
+    /// <param name="transactionId">The sign-in the tab of the link goes on with.</param>
+    /// <returns>Scope that closes on Dispose; called from an <c>async</c> method.</returns>
+    internal static IDisposable OpenLinkTabContinuation(TransactionId transactionId) =>
+        LinkTabContinuationScope.Open(transactionId);
+
+    /// <summary>
     /// Acts on the result of an inbound event.
     /// </summary>
     /// <remarks>

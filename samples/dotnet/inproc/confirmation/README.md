@@ -44,7 +44,7 @@ The client secret for Development is in `appsettings.Development.json`, on both 
 
 ## Prerequisites
 
-- .NET SDK 10.0+
+- .NET SDK 11.0.1xx and the ASP.NET Core 10 runtime
 - A trusted development certificate — the backend calls `https://localhost:7310`, and the token
   endpoint accepts HTTPS only:
 

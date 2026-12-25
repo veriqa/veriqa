@@ -187,6 +187,26 @@ public sealed class RateLimitOptionsValidator : IValidateOptions<RateLimitOption
             failures.Add("HopSignalWindowSeconds must be greater than 0.");
         }
 
+        if (options.DeviceAuthorizationPermitLimit <= 0)
+        {
+            failures.Add("DeviceAuthorizationPermitLimit must be greater than 0.");
+        }
+
+        if (options.DeviceAuthorizationWindowSeconds <= 0)
+        {
+            failures.Add("DeviceAuthorizationWindowSeconds must be greater than 0.");
+        }
+
+        if (options.DeviceVerificationPermitLimit <= 0)
+        {
+            failures.Add("DeviceVerificationPermitLimit must be greater than 0.");
+        }
+
+        if (options.DeviceVerificationWindowSeconds <= 0)
+        {
+            failures.Add("DeviceVerificationWindowSeconds must be greater than 0.");
+        }
+
         if (failures.Count > 0)
         {
             return ValidateOptionsResult.Fail(failures);

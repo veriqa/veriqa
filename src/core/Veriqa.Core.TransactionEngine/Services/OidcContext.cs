@@ -79,16 +79,6 @@ public sealed class OidcContext
     public string? BrandName { get; init; }
 
     /// <summary>
-    /// Whether the resolution of the tenant of <see cref="ClientId"/> failed at creation: the resolver threw,
-    /// and <see cref="TenantId"/> is null because nothing answered, not because the client states no tenant.
-    /// The sign-in goes on as before; only the collected claims store stays untouched on this transaction
-    /// (SPEC-041 E62), since a null tenant would key the records of another tenant.
-    /// Additive field: old serialized transactions deserialize with false (behavior 1:1).
-    /// </summary>
-    [JsonPropertyName("tenant_resolution_failed")]
-    public bool TenantResolutionFailed { get; init; }
-
-    /// <summary>
     /// Response type (code).
     /// </summary>
     [JsonPropertyName("response_type")]
@@ -138,4 +128,34 @@ public sealed class OidcContext
     /// </summary>
     [JsonPropertyName("ui_time_zone")]
     public string? UiTimeZone { get; init; }
+
+    /// <summary>
+    /// The <c>login_hint</c> of the authorization request (OIDC Core §3.1.2.1), as received and checked: a
+    /// value too long or carrying control characters is not kept. null — none. Personal data: never written
+    /// to a log, the audit trail or an error message. Read through
+    /// <see cref="TransactionContextExtensions.GetLoginHint"/>.
+    /// Additive field: old serialized transactions deserialize with null (behavior 1:1).
+    /// </summary>
+    [JsonPropertyName("login_hint")]
+    public string? LoginHint { get; init; }
+
+    /// <summary>
+    /// true — the <see cref="LoginHint"/> came in a pushed authorization request (RFC 9126) of an
+    /// authenticated confidential client: the server restored the request from what the client pushed with
+    /// its credentials, so the browser could not have put the hint there. Only such a hint may act on its own
+    /// (send the mail of Email without a press); any other one only fills a field.
+    /// Additive field: old serialized transactions deserialize with false (behavior 1:1).
+    /// </summary>
+    [JsonPropertyName("login_hint_from_confidential_par")]
+    public bool LoginHintFromConfidentialPar { get; init; }
+
+    /// <summary>
+    /// Whether the sign-in was started by a device through the Device Authorization Grant (RFC 8628) rather
+    /// than by a browser at /connect/authorize. No browser is bound to such a sign-in: it has no
+    /// <see cref="RedirectUri"/>, <see cref="State"/>, <see cref="Nonce"/>, PKCE or
+    /// <see cref="BrowserNonce"/>, and the device learns the outcome by polling the token endpoint.
+    /// Additive field: old serialized transactions deserialize with false (behavior 1:1).
+    /// </summary>
+    [JsonPropertyName("device_authorization")]
+    public bool DeviceAuthorization { get; init; }
 }

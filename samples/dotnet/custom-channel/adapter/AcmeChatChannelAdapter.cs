@@ -159,7 +159,8 @@ public sealed class AcmeChatChannelAdapter : IChannelAdapter, IChannelDisplayMet
             ChannelType = AcmeChatConstants.ChannelType,
             IsBot = false,
             ChannelUserId = payload.UserId,
-            DisplayName = payload.DisplayName ?? payload.UserId,
+            // Null when the platform gave no name: the user ID is not a name.
+            DisplayName = payload.DisplayName,
             CapturedAt = DateTimeOffset.UtcNow,
             AdapterVersion = AcmeChatConstants.AdapterVersion
         };

@@ -6,6 +6,7 @@ using System.Text;
 
 using Veriqa.Core.TransactionEngine.Configuration;
 using Veriqa.Core.TransactionEngine.Domain;
+using Veriqa.Core.TransactionEngine.Security;
 
 namespace Veriqa.Core.TransactionEngine.Identity;
 
@@ -15,8 +16,27 @@ namespace Veriqa.Core.TransactionEngine.Identity;
 /// with the expectation of the relying party in constant time. The first type that matches is the
 /// verdict — there is nothing to enumerate, a type carries one candidate (C23).
 /// </summary>
+/// <remarks>
+/// A type whose claim is <see cref="SubjectClaimName"/> is compared with the <c>sub</c> the application of
+/// the transaction receives, and not with a claim of the resolved identity (SPEC-046 R8, C26): with
+/// pseudonyms on that is the pseudonym, otherwise the subject of the resolved identity.
+/// </remarks>
 internal static class IdentityMatchVerdict
 {
+    /// <summary>
+    /// Name of the claim that makes a declared type a comparison with the issued <c>sub</c>. Matched
+    /// ordinally, as every claim name of a declaration is.
+    /// </summary>
+    public const string SubjectClaimName = "sub";
+
+    /// <summary>
+    /// Whether a declared type is compared with the <c>sub</c> the application receives.
+    /// </summary>
+    /// <param name="type">Declared comparable type.</param>
+    /// <returns><see langword="true"/> — its claim is <see cref="SubjectClaimName"/>.</returns>
+    public static bool IsComparedWithIssuedSubject(ComparableIdentityType type) =>
+        string.Equals(type.ClaimName, SubjectClaimName, StringComparison.Ordinal);
+
     /// <summary>
     /// Computes the verdict of the comparison.
     /// </summary>
@@ -29,13 +49,18 @@ internal static class IdentityMatchVerdict
     /// <param name="expectations">Protected expectations stored with the transaction.</param>
     /// <param name="declaredTypes">Comparable types the effective configuration declares.</param>
     /// <param name="resolvedIdentity">Identity of the party that confirmed.</param>
+    /// <param name="issuedSubject">
+    /// The <c>sub</c> the application of the transaction receives — the value of every type compared with it;
+    /// null — no such type is expected.
+    /// </param>
     /// <param name="protector">Reversible protection the values were stored with.</param>
     /// <returns>The verdict: the name of the matched type and whether anything could not be read.</returns>
     public static IdentityMatchVerdictResult Compute(
         IReadOnlyDictionary<string, string> expectations,
         IReadOnlyList<ComparableIdentityType> declaredTypes,
         ResolvedIdentitySnapshot resolvedIdentity,
-        IIdentityValueProtector protector)
+        string? issuedSubject,
+        IStoredValueProtector protector)
     {
         var unreadable = 0;
 
@@ -46,7 +71,7 @@ internal static class IdentityMatchVerdict
                 continue;
             }
 
-            if (!protector.TryUnprotect(stored, out var expected))
+            if (!protector.TryUnprotect(StoredValuePurposes.IdentityMatchExpectations, stored, out var expected))
             {
                 // A key ring rotated without access to the previous keys. Reported by the caller as a
                 // warning; the confirmation itself is not cancelled by it.
@@ -54,11 +79,7 @@ internal static class IdentityMatchVerdict
                 continue;
             }
 
-            // The claim name comes from the declaration and is matched spelling for spelling: the
-            // resolved identity keeps the names its resolution produced (WithFrozenClaims), so a
-            // case-insensitive lookup here would compare against a claim the owner never named.
-            if (resolvedIdentity.Claims is null
-                || !resolvedIdentity.Claims.TryGetValue(type.ClaimName, out var actual))
+            if (ActualValueOf(type, resolvedIdentity, issuedSubject) is not { } actual)
             {
                 continue;
             }
@@ -75,6 +96,34 @@ internal static class IdentityMatchVerdict
         }
 
         return new IdentityMatchVerdictResult(null, unreadable);
+    }
+
+    /// <summary>
+    /// The factual value of the confirming party for a declared type.
+    /// </summary>
+    /// <param name="type">Declared comparable type.</param>
+    /// <param name="resolvedIdentity">Identity of the party that confirmed.</param>
+    /// <param name="issuedSubject">The <c>sub</c> the application receives; null — not calculated.</param>
+    /// <returns>The value; null — the confirming party has none for the type.</returns>
+    private static string? ActualValueOf(
+        ComparableIdentityType type,
+        ResolvedIdentitySnapshot resolvedIdentity,
+        string? issuedSubject)
+    {
+        // A sub claim the resolution put into Claims is not what the application receives, so it is
+        // never read for such a type.
+        if (IsComparedWithIssuedSubject(type))
+        {
+            return issuedSubject;
+        }
+
+        // The claim name comes from the declaration and is matched spelling for spelling: the
+        // resolved identity keeps the names its resolution produced (WithFrozenClaims), so a
+        // case-insensitive lookup here would compare against a claim the owner never named.
+        return resolvedIdentity.Claims is not null
+            && resolvedIdentity.Claims.TryGetValue(type.ClaimName, out var actual)
+                ? actual
+                : null;
     }
 
     /// <summary>

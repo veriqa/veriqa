@@ -295,6 +295,7 @@ public static partial class EmailAuthEndpoints
             withCode ? EmailAdapterMailStrings.PullFormSendMailError : EmailAdapterMailStrings.PullFormSendError,
             htmlLang));
         var jsSendAgain = JsonSerializer.Serialize(texts.Localize(localizer, EmailAdapterMailStrings.PullFormSendAgainButton, htmlLang));
+        var jsSendAgainIn = JsonSerializer.Serialize(texts.Localize(localizer, EmailAdapterMailStrings.PullFormSendAgainIn, htmlLang));
         var hasSession = !string.IsNullOrWhiteSpace(sessionId);
         var noSessionWarning = hasSession
             ? ""
@@ -383,19 +384,39 @@ public static partial class EmailAuthEndpoints
                   var emailMaskedToken = {{jsEmailMaskedToken}};
                   var sendError = {{jsSendError}};
                   var sendAgain = {{jsSendAgain}};
+                  var sendAgainIn = {{jsSendAgainIn}};
                   var code = {{jsCodeSettings}};
                   var form = document.getElementById({{JsonSerializer.Serialize(PullFormElementId)}});
                   var btn = document.getElementById('veriqa-submit');
                   var input = document.getElementById('veriqa-email');
                   var msg = document.getElementById('veriqa-msg');
                   if (!form || !btn || !sessionId) { return; }
+                  // The button waits for the interval between two mails; the "Send again" link of the step of
+                  // the code waits along with it and names what is left, so it never leads to a button nobody
+                  // can press.
                   var holdTimer = null;
+                  var resend = null;
+                  function waitText(leftMs) {
+                    var total = Math.ceil(leftMs / 1000);
+                    var sec = total % 60;
+                    return Math.floor(total / 60) + ':' + (sec < 10 ? '0' : '') + sec;
+                  }
                   function hold(seconds) {
                     clearTimeout(holdTimer);
                     holdTimer = null;
-                    if (!(seconds > 0)) { btn.disabled = false; return; }
-                    btn.disabled = true;
-                    holdTimer = setTimeout(function () { holdTimer = null; btn.disabled = false; }, seconds * 1000);
+                    var until = seconds > 0 ? Date.now() + seconds * 1000 : 0;
+                    function tick() {
+                      holdTimer = null;
+                      var left = until - Date.now();
+                      var held = left > 0;
+                      btn.disabled = held;
+                      if (resend) {
+                        resend.disabled = held;
+                        resend.textContent = held ? sendAgainIn.replace('{0}', waitText(left)) : sendAgain;
+                      }
+                      if (held) { holdTimer = setTimeout(tick, Math.min(1000, left)); }
+                    }
+                    tick();
                   }
                   function retryAfter(data, header) {
                     if (data && typeof data.retryAfterSeconds === 'number' && data.retryAfterSeconds > 0) { return data.retryAfterSeconds; }
@@ -456,7 +477,7 @@ public static partial class EmailAuthEndpoints
                   var codeInput = document.getElementById('veriqa-code');
                   var codeBtn = document.getElementById('veriqa-code-submit');
                   var codeSent = document.getElementById('veriqa-code-sent');
-                  var resend = document.getElementById('veriqa-resend');
+                  resend = document.getElementById('veriqa-resend');
                   var codePending = false;
                   function showError(text) {
                     msg.className = 'veriqa-msg err';
@@ -477,7 +498,7 @@ public static partial class EmailAuthEndpoints
                     if (digits !== codeInput.value) { codeInput.value = digits; }
                   });
                   resend.addEventListener('click', function () {
-                    if (codePending) { return; }
+                    if (codePending || resend.disabled) { return; }
                     msg.style.display = 'none';
                     codeForm.hidden = true;
                     form.hidden = false;

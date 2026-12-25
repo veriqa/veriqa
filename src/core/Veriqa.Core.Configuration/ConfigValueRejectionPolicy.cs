@@ -41,7 +41,10 @@ public enum ConfigValueRejectionPolicy
     /// broken entry of one owner taking the host down is what <see cref="SkipStep"/> exists to prevent.
     /// The price is named rather than hidden — every OTHER setting of that record is resolved from the
     /// level below as well, so this is not a promise that the setting will not be substituted, but a
-    /// promise that a substitution is loud and wholesale rather than quiet and piecemeal.
+    /// promise that a substitution is loud and wholesale rather than quiet and piecemeal. For the entry
+    /// of an OIDC client the price is the client itself: the auth server refuses its requests as those
+    /// of an unknown client until a snapshot fixes the entry (SPEC-002 §8.3), and the resolution without
+    /// the record serves only a transaction the client began before that.
     /// </description></item>
     /// <item><description>
     /// <b>At the core level</b> — there is no record to give up and no level below to cede to, so at
@@ -63,5 +66,32 @@ public enum ConfigValueRejectionPolicy
     /// resolution path exactly as <see cref="SkipStep"/> is.
     /// </para>
     /// </summary>
-    FailStart = 1
+    FailStart = 1,
+
+    /// <summary>
+    /// The setting is never answered with a value other than the one its level states: where that value
+    /// cannot be used, the resolution ends in <see cref="ConfigValueRejectedException"/>. It is the choice
+    /// for a setting whose consumer must refuse its work rather than go on with a substitute.
+    /// <para>
+    /// The refusal happens on the resolution path, so it holds at every level, for a source that does not
+    /// enumerate its records and after a reload. The start of the host is not refused, and the record
+    /// stating the value stays in the effective configuration for the other settings.
+    /// </para>
+    /// <list type="bullet">
+    /// <item><description>
+    /// A value outside the domain, or one that cannot be read into the type of the setting, refuses the
+    /// resolution. The last value the level was read with is not served in its place.
+    /// </description></item>
+    /// <item><description>
+    /// A record thrown out of the effective configuration because of ANOTHER setting
+    /// (<see cref="FailStart"/>) still answers this one.
+    /// </description></item>
+    /// <item><description>
+    /// A level that cannot be read at all is answered with its last successful read — the value, or the
+    /// fact that the level stated none (<see cref="IConfigResolutionCache.GetLastReadAsync{T}"/>). Where no
+    /// such read is remembered, the resolution is refused.
+    /// </description></item>
+    /// </list>
+    /// </summary>
+    RefuseResolution = 2
 }

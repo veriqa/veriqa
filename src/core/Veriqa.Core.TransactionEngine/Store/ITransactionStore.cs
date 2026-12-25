@@ -378,4 +378,56 @@ public interface ITransactionStore
         TransactionId id,
         ClaimCompletionResult result,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether the store keeps the record of the master key (SPEC-046 C51).
+    /// </summary>
+    /// <remarks>
+    /// Optional, and false by default: the engine then calls neither <see cref="GetMasterKeyRecordAsync"/>
+    /// nor <see cref="TryReplaceMasterKeyRecordAsync"/>, and a replaced master key goes unnoticed. A store
+    /// that answers <see langword="true"/> implements both and keeps the record without a deadline: neither
+    /// the cleanup of transactions nor a TTL removes it.
+    /// </remarks>
+    bool KeepsMasterKeyRecord => false;
+
+    /// <summary>
+    /// Reads the record of the master key.
+    /// </summary>
+    /// <remarks>
+    /// A storage failure leaves as an exception, never as null: null says that there is no record.
+    /// </remarks>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The record, equal to the one written, or null if there is none.</returns>
+    /// <exception cref="NotSupportedException">The store does not implement the member.</exception>
+    Task<MasterKeyRecord?> GetMasterKeyRecordAsync(CancellationToken cancellationToken = default)
+        => throw new NotSupportedException(
+            $"{nameof(GetMasterKeyRecordAsync)} is not implemented by this store.");
+
+    /// <summary>
+    /// Creates, replaces or removes the record of the master key when the stored one is what the caller
+    /// expects.
+    /// </summary>
+    /// <remarks>
+    /// The comparison and the write are one atomic operation, never a read followed by a write: of two
+    /// concurrent calls with the same <paramref name="expected"/> exactly one gets <see langword="true"/>.
+    /// Records are compared by all three fields. A storage failure leaves as an exception, never as
+    /// <see langword="false"/>.
+    /// </remarks>
+    /// <param name="expected">Record the store must hold now; null — no record.</param>
+    /// <param name="replacement">Record to put in its place; null — remove the stored one.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>
+    /// true — the change was made by this call; false — the store holds something other than
+    /// <paramref name="expected"/>, and nothing changed.
+    /// </returns>
+    /// <exception cref="ArgumentException">
+    /// Both <paramref name="expected"/> and <paramref name="replacement"/> are null.
+    /// </exception>
+    /// <exception cref="NotSupportedException">The store does not implement the member.</exception>
+    Task<bool> TryReplaceMasterKeyRecordAsync(
+        MasterKeyRecord? expected,
+        MasterKeyRecord? replacement,
+        CancellationToken cancellationToken = default)
+        => throw new NotSupportedException(
+            $"{nameof(TryReplaceMasterKeyRecordAsync)} is not implemented by this store.");
 }

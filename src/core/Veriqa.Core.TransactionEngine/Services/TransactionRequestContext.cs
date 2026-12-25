@@ -65,4 +65,14 @@ public sealed class TransactionRequestContext
     /// </summary>
     [JsonPropertyName("ui_time_zone")]
     public string? UiTimeZone { get; init; }
+
+    /// <summary>
+    /// The address or identifier of the person the request is about (<c>login_hint</c> of the request,
+    /// OIDC Core §3.1.2.1), as received and checked: a value too long or carrying control characters is
+    /// not kept. The request is authenticated by the credentials of the client, so the hint is a trusted
+    /// one, as that of a pushed authorization request is. null — none. Personal data: never written to a
+    /// log, the audit trail or an error message.
+    /// </summary>
+    [JsonPropertyName("login_hint")]
+    public string? LoginHint { get; init; }
 }

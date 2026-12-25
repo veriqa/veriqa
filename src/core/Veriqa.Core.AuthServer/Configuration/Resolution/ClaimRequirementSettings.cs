@@ -78,8 +78,9 @@ internal sealed class ClaimRequirementSettings
                     cancellationToken))
                 .Value;
 
-            // A value outside the enumeration raises nothing: the startup validation refuses such a text,
-            // and a live edit of the client entry after the start must not invent a level.
+            // A value outside the enumeration raises nothing: the startup check refuses such a text in the
+            // catalog, in a client entry it leaves the client unavailable, and a live edit read before that
+            // verdict must not invent a level.
             if (Enum.IsDefined(raised) && raised > levels[claim])
             {
                 levels[claim] = raised;

@@ -16,6 +16,7 @@ using Veriqa.Core.ChannelAdapter.DependencyInjection;
 using Veriqa.Core.ChannelAdapter.Diagnostics;
 using Veriqa.Core.ChannelAdapter.Domain;
 using Veriqa.Core.ChannelAdapter.MultiTenancy;
+using Veriqa.Core.ChannelAdapter.UI;
 using Veriqa.Core.Configuration;
 using Veriqa.Core.Contracts;
 using Veriqa.Core.TransactionEngine.Common;
@@ -1217,7 +1218,7 @@ public static partial class ChannelWebhookPipeline
             transaction.Type,
             transaction.ConfirmationSnapshot?.ActionType,
             adapter.ChannelType,
-            transaction.InitiatorContextSnapshot?.DeviceType);
+            CoreQuestionPage.ReturnDeviceType(transaction));
 
     /// <summary>
     /// The address of a receipt shown inside a channel when the transaction could NOT be read

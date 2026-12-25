@@ -338,6 +338,12 @@ internal static class AuthPageStrings
     public const string EmailSendAgain = "Send again";
 
     /// <summary>
+    /// Text the "Send again" link of the step of the code takes while the interval between two mails runs:
+    /// the link is unavailable and names the wait. <c>{0}</c> — the wait as minutes and seconds.
+    /// </summary>
+    public const string EmailSendAgainIn = "Send again in {0}";
+
+    /// <summary>
     /// Email Pull status: the user opened the confirmation page from the email (SPEC-016 §10.1), on a
     /// sign-in.
     /// </summary>
@@ -487,6 +493,13 @@ internal static class AuthPageStrings
     public const string ReturnToSignInWindow = "Return to the sign-in window and confirm the sign-in there.";
 
     /// <summary>
+    /// Line of the sign-in window once the sign-in went on in the tab the link of its letter was opened in
+    /// (SPEC-007 UI-136): that tab goes to the callback, and the window stays where it is — on the question,
+    /// the missing claims and the completed sign-in alike.
+    /// </summary>
+    public const string ContinuedInLinkTab = "Sign-in continued in another tab. You can close this one.";
+
+    /// <summary>
     /// Line of the scanner page of a sign-in whose transaction ran out of time or is no longer stored
     /// (SPEC-025 HOP-146). The page cannot tell which of the two it is, so the line holds for both and
     /// points to the device where the sign-in started. A sign-in that succeeded is not one of them: its
@@ -613,6 +626,7 @@ internal static class AuthPageStrings
         EmailSendError,
         EmailSendMailError,
         EmailSendAgain,
+        EmailSendAgainIn,
         EmailCodeSent,
         EmailCodeLabel,
         EmailCodeConfirm,
@@ -641,6 +655,7 @@ internal static class AuthPageStrings
         ClaimFormOnPhone,
         ScannerSignInConfirmed,
         ReturnToSignInWindow,
+        ContinuedInLinkTab,
         ScannerSignInInactive,
         WaitingForScan,
         ConfirmedProcessing,

@@ -105,13 +105,8 @@ internal sealed class FormPostResponseHandler
 
         // Branding by the tenant and application levels of the validated client_id, without a ui_config
         // record: the record selector lives on the transaction, and this handler is given the HTTP
-        // context and does not read the transaction (SPEC-007 UI-102). The tenant lives there as well,
-        // and no ambient tenant scope is open on this path, so it is resolved from the client again —
-        // the mapping is deterministic, the answer is the one the sign-in stored.
-        var tenantId = await ClientTenantLookup.ResolveAsync(
-            httpContext,
-            context.Request.ClientId,
-            services.GetRequiredService<ILoggerFactory>().CreateLogger<FormPostResponseHandler>());
+        // context and does not read the transaction (SPEC-007 UI-102).
+        var tenantId = await ResolveTenantAsync(httpContext, context.Request.ClientId);
         var resolution = TransactionResolutionContext.ForClient(tenantId, context.Request.ClientId, uiConfigSelector: null);
         var brandingResolver = services.GetRequiredService<CorePageBrandingResolver>();
         var branding = await brandingResolver.ResolveAsync(resolution, httpContext.RequestAborted);
@@ -145,6 +140,32 @@ internal sealed class FormPostResponseHandler
         await httpContext.Response.WriteAsync(html, Encoding.UTF8, httpContext.RequestAborted);
 
         context.HandleRequest();
+    }
+
+    /// <summary>
+    /// The tenant the page is branded by. On the code-issuing path the authorization endpoint states the
+    /// tenant of the transaction on this HTTP context, and a stated null is the single default tenant. A
+    /// response that never had a transaction — an error applied to the <c>redirect_uri</c> — states none,
+    /// and the tenant is resolved from the client; a failed resolution still lets the error reach the
+    /// client, branded without a tenant level, since the sign-in is refused already and the page is its only
+    /// way back to the client. The lookup logs the failure.
+    /// </summary>
+    /// <param name="httpContext">HTTP context of the response.</param>
+    /// <param name="clientId">Validated client identifier of the request.</param>
+    /// <returns>The tenant, or null for the default tenant or a failed resolution.</returns>
+    private static async Task<string?> ResolveTenantAsync(HttpContext httpContext, string? clientId)
+    {
+        if (httpContext.Items.TryGetValue(AuthPageConstants.TransactionTenantItemKey, out var statedTenant))
+        {
+            return statedTenant as string;
+        }
+
+        var resolution = await ClientTenantLookup.ResolveWithOutcomeAsync(
+            httpContext,
+            clientId,
+            httpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger<FormPostResponseHandler>());
+
+        return resolution.TenantId;
     }
 
     /// <summary>

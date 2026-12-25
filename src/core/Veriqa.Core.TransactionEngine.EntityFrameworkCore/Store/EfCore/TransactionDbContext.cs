@@ -35,9 +35,24 @@ public sealed class TransactionDbContext : DbContext
     private const int StateColumnMaxLength = 32;
 
     /// <summary>
+    /// Maximum length of the master key label column: the label is 32 characters, with room to spare.
+    /// </summary>
+    private const int MasterKeyLabelMaxLength = 64;
+
+    /// <summary>
+    /// Maximum length of the <c>sub</c> algorithm column of the master key record.
+    /// </summary>
+    private const int SubjectAlgorithmMaxLength = 32;
+
+    /// <summary>
     /// Set of transactions in the database.
     /// </summary>
     internal DbSet<TransactionEntity> Transactions { get; init; } = null!;
+
+    /// <summary>
+    /// The record of the master key: at most one row.
+    /// </summary>
+    internal DbSet<MasterKeyRecordEntity> MasterKeyRecords { get; init; } = null!;
 
     /// <summary>
     /// Creates a context instance with the given options.
@@ -88,6 +103,17 @@ public sealed class TransactionDbContext : DbContext
             entity.Property(e => e.State).HasMaxLength(StateColumnMaxLength);
             entity.HasIndex(e => new { e.State, e.ExpiresAt });
             entity.HasIndex(e => new { e.State, e.UpdatedAt });
+        });
+
+        // Master key record configuration
+        modelBuilder.Entity<MasterKeyRecordEntity>(entity =>
+        {
+            // The key is a constant set by the code, not an identity column
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedNever();
+
+            entity.Property(e => e.KeyLabel).HasMaxLength(MasterKeyLabelMaxLength);
+            entity.Property(e => e.SubjectAlgorithm).HasMaxLength(SubjectAlgorithmMaxLength);
         });
     }
 }

@@ -117,6 +117,20 @@ public static class AuthServerConfigKeys
         .Declare();
 
     /// <summary>
+    /// Pushed authorization request endpoint (RFC 9126): a simple value at the core level only. The
+    /// endpoint and the discovery document that announces it belong to the one OpenIddict server of the
+    /// deployment, configured once at startup, so there is no tenant or application level to state it at.
+    /// Not protective: pushed authorization stays optional when enabled, so neither value is "stricter".
+    /// </summary>
+    public static ConfigKey<bool> EnablePushedAuthorization { get; } = Declared
+        .Of<bool>("OidcServer.EnablePushedAuthorization")
+        .At(
+            ConfigLevel.Core,
+            OidcServerOptions.SectionName + ":" + nameof(OidcServerOptions.EnablePushedAuthorization))
+        .Default(ShippedServer.EnablePushedAuthorization)
+        .Declare();
+
+    /// <summary>
     /// Issuer (CFG-224): a simple value — the first declared level that defines it wins; it is not
     /// split per application. A null Issuer is a legitimate stated value — "derive it from the server
     /// URL" — which is why the core level states it rather than staying unset.
@@ -125,6 +139,20 @@ public static class AuthServerConfigKeys
         .Text("OidcServer.Issuer")
         .At(ConfigLevel.Core, OidcServerOptions.SectionName + ":" + nameof(OidcServerOptions.Issuer))
         .Default(ShippedServer.Issuer)
+        .Declare();
+
+    /// <summary>
+    /// Networks whose connections may call the server-to-server OIDC endpoints and the server APIs of the
+    /// core over HTTP (SPEC-002 §12.1), at the level of <see cref="Issuer"/> (CFG-224): the transport of the
+    /// OpenIddict server is configured once, at startup, so only the core level is declared. An empty
+    /// list — the shipped value — keeps the OIDC endpoints and the server APIs HTTPS-only.
+    /// </summary>
+    public static ConfigKey<IReadOnlyList<string>> TrustedBackchannelNetworks { get; } = Declared
+        .Of<IReadOnlyList<string>>("OidcServer.TrustedBackchannelNetworks")
+        .At(
+            ConfigLevel.Core,
+            OidcServerOptions.SectionName + ":" + nameof(OidcServerOptions.TrustedBackchannelNetworks))
+        .Default(ShippedServer.TrustedBackchannelNetworks)
         .Declare();
 
     /// <summary>
@@ -667,8 +695,8 @@ public static class AuthServerConfigKeys
     /// The policy is the strict one: the value is emitted into the page as markup, and a block that
     /// would break the window is not a degradation to render around. At the core level an inadmissible
     /// value stops the start; above it the record stating the value — the entry of one client — is left
-    /// out of the effective configuration whole, and every other setting of that record is resolved from
-    /// the level below as well.
+    /// out of the effective configuration whole, which makes that client unavailable, and every other
+    /// setting of that record is resolved from the level below as well.
     /// </para>
     /// </summary>
     private static readonly ConfigValueDomain<string?> FooterHtmlDomain = new(
@@ -688,8 +716,9 @@ public static class AuthServerConfigKeys
     /// The value is MARKUP and is emitted into the page unsanitized: its correctness and its safety are
     /// the integrator's responsibility. Its shape is checked (<see cref="AuthPageFooterMarkup"/>) on every
     /// level by the domain of the key and once more where it is emitted. Every link needs
-    /// <c>target="_blank"</c>: leaving the page in the same tab ends the live sign-in, and coming back
-    /// requests <c>GET /connect/authorize</c> again, which creates a new transaction.
+    /// <c>target="_blank"</c>: a link of the block is no way into a channel, and the page it leads to
+    /// carries no transaction on, so following it in the same tab would end the live sign-in, and coming
+    /// back requests <c>GET /connect/authorize</c> again, which creates a new transaction.
     /// </para>
     /// <para>
     /// The value is a Natural Key: the page resolves it through the host locale files, and a value no
@@ -1215,7 +1244,7 @@ public static class AuthServerConfigKeys
     /// <returns>Keys of the named profile; an empty set when the entry names none or names an unknown one.</returns>
     /// <remarks>
     /// An unknown name yields nothing rather than throwing, exactly as <see cref="ClientCompatibilityProfiles.Expand"/>
-    /// does: it is the client options validator that reports the name and fails the start, and throwing
+    /// does: it is a rule of the client entry that reports the name and refuses the entry, and throwing
     /// here would replace that message with a less precise one. Nothing is relaxed in the meantime — an
     /// unknown name expands to no keys at all.
     /// </remarks>

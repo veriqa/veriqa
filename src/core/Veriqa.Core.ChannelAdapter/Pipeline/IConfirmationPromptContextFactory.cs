@@ -3,7 +3,6 @@
 
 using Veriqa.Core.ChannelAdapter.Domain;
 using Veriqa.Core.TransactionEngine.Domain;
-using Veriqa.Core.TransactionEngine.MessageTemplates;
 
 namespace Veriqa.Core.ChannelAdapter.Pipeline;
 
@@ -24,15 +23,11 @@ public interface IConfirmationPromptContextFactory
     /// <param name="recipient">The one the question is asked of: the channel it is asked in (named by the
     /// text) and the account in that channel (the source of the masked identity slots).</param>
     /// <param name="recipientLocale">Recipient locale from channel data (null — from the transaction's ChannelIdentitySnapshot or the base language).</param>
-    /// <param name="surface">Surface the text is shown on — <see cref="MessageSurfaces.InChannel"/> or
-    /// <see cref="MessageSurfaces.CorePage"/>; it decides whether the subject of a confirmation may name the
-    /// account.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Confirmation context, always populated.</returns>
     Task<ConfirmationPromptContext> CreateAsync(
         Transaction transaction,
         ConfirmationPromptRecipient recipient,
         string? recipientLocale,
-        string surface,
         CancellationToken cancellationToken = default);
 }

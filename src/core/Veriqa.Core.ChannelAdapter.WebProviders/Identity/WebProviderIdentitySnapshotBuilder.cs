@@ -20,11 +20,14 @@ namespace Veriqa.Core.ChannelAdapter.WebProviders.Identity;
 /// address of return. OpenIddict has already merged what the provider stated — the identity token and
 /// the userinfo answer — and mapped the identifier, the name and the email of every provider of the
 /// package to the WS-Federation claim types (a Yandex <c>default_email</c>, a Huawei
-/// <c>display_name</c>, a VK ID <c>user_id</c>…); the snapshot reads those first and the standard
-/// OpenID Connect claims after them. The phone number and the further claims are read where the
-/// registration of the channel points — no name of a provider is known here. Nothing the provider issued
-/// to the client itself, and no raw answer of the provider, enters the snapshot; no value the provider
-/// stated is ever written to the log.
+/// <c>display_name</c>, a VK ID <c>user_id</c>…). The display name reads the standard OpenID Connect
+/// <c>name</c> before that mapping — which for some providers is the login — and the username only the
+/// standard <c>preferred_username</c>; the email and the first and last name read the mapping first and
+/// the standard claims after it. A field of the profile an entry of the registration names takes the
+/// value of the entry before any of them. The phone number and the further claims are read where the
+/// registration of the channel points — no name of a provider is known here. Nothing the provider
+/// issued to the client itself, and no raw answer of the provider, enters the snapshot; no value the
+/// provider stated is ever written to the log.
 /// </summary>
 internal static class WebProviderIdentitySnapshotBuilder
 {
@@ -32,13 +35,18 @@ internal static class WebProviderIdentitySnapshotBuilder
     /// Builds the snapshot.
     /// <list type="bullet">
     /// <item>the identifier is the one OpenIddict issued; without it there is no snapshot;</item>
-    /// <item>the display name is the name, else the email, else the identifier;</item>
+    /// <item>a field of the profile — the display name, the first and last name, the username, the avatar,
+    /// the locale — takes the value of the entry of the registration that names it
+    /// (<see cref="WebProviderClaimMapping.ProfileFieldClaims"/>); without such an entry, or without a value
+    /// at its path, the field takes what the answer of the provider states under the standard claims;</item>
+    /// <item>the display name is the name the provider stated; without one the snapshot has none — neither
+    /// the email nor the identifier takes its place;</item>
     /// <item>the avatar is taken only as an absolute <c>https</c> address;</item>
     /// <item>the email is verified or not by the proof the registration declares and the explicit
     /// statement of the provider beside it (<see cref="EmailVerifiedOf"/>);</item>
     /// <item>the phone number is taken only by a channel that declares it, from the path its
     /// registration states, in E.164; with it goes its proof (<see cref="PhoneNumberVerifiedOf"/>);</item>
-    /// <item>the further claims are taken by the entries of the registration, each under the name the
+    /// <item>the further claims are taken by the other entries of the registration, each under the name the
     /// entry gives it.</item>
     /// </list>
     /// </summary>
@@ -68,9 +76,10 @@ internal static class WebProviderIdentitySnapshotBuilder
             return null;
         }
 
-        var name = First(principal, ClaimTypes.Name, OpenIddictConstants.Claims.Name);
         var email = First(principal, ClaimTypes.Email, OpenIddictConstants.Claims.Email);
         var (phoneNumber, phoneNumberVerified) = PhoneNumberOf(registration, principal, logger);
+
+        string? Stated(string claim) => ProfileFieldOf(registration, claim, principal, logger);
 
         return new ChannelIdentitySnapshot
         {
@@ -78,13 +87,16 @@ internal static class WebProviderIdentitySnapshotBuilder
             ChannelType = channelType,
             IsBot = false,
             ChannelUserId = channelUserId,
-            DisplayName = name ?? email ?? channelUserId,
-            FirstName = First(
+            DisplayName = Stated(VeriqaClaimTypes.Name)
+                ?? First(principal, OpenIddictConstants.Claims.Name, ClaimTypes.Name),
+            Username = Stated(VeriqaClaimTypes.PreferredUsername)
+                ?? First(principal, OpenIddictConstants.Claims.PreferredUsername),
+            FirstName = Stated(VeriqaClaimTypes.GivenName) ?? First(
                 principal,
                 ClaimTypes.GivenName,
                 OpenIddictConstants.Claims.GivenName,
                 WebProviderAdapterConstants.FirstNameClaim),
-            LastName = First(
+            LastName = Stated(VeriqaClaimTypes.FamilyName) ?? First(
                 principal,
                 ClaimTypes.Surname,
                 OpenIddictConstants.Claims.FamilyName,
@@ -93,11 +105,11 @@ internal static class WebProviderIdentitySnapshotBuilder
             EmailVerified = email is null
                 ? null
                 : EmailVerifiedOf(registration.EmailProof, First(principal, OpenIddictConstants.Claims.EmailVerified)),
-            AvatarUrl = HttpsAddress(First(
+            AvatarUrl = HttpsAddress(Stated(VeriqaClaimTypes.Picture)) ?? HttpsAddress(First(
                 principal,
                 OpenIddictConstants.Claims.Picture,
                 WebProviderAdapterConstants.AvatarClaim)),
-            Locale = First(principal, OpenIddictConstants.Claims.Locale),
+            Locale = Stated(VeriqaClaimTypes.Locale) ?? First(principal, OpenIddictConstants.Claims.Locale),
             PhoneNumber = phoneNumber,
             PhoneNumberVerified = phoneNumberVerified,
             RawMetadata = null,
@@ -199,7 +211,35 @@ internal static class WebProviderIdentitySnapshotBuilder
     }
 
     /// <summary>
-    /// The further claims of the entries of the registration, each under its name. An entry whose value
+    /// The value of the entry of the registration that names a field of the profile. The reading of the
+    /// registration admits one entry per name, so the first match is the only one.
+    /// </summary>
+    /// <param name="registration">The channel.</param>
+    /// <param name="claim">A name of <see cref="WebProviderClaimMapping.ProfileFieldClaims"/>.</param>
+    /// <param name="principal">The principal.</param>
+    /// <param name="logger">Logger.</param>
+    /// <returns>The value; <c>null</c> — no entry names the field, or the provider stated no value at its
+    /// path.</returns>
+    private static string? ProfileFieldOf(
+        WebProviderRegistration registration,
+        string claim,
+        ClaimsPrincipal principal,
+        ILogger logger)
+    {
+        foreach (var mapping in registration.Claims)
+        {
+            if (string.Equals(mapping.Claim, claim, StringComparison.Ordinal))
+            {
+                return Read(mapping.Source, principal, registration.ChannelType, logger);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The further claims of the entries of the registration, each under its name; an entry that names a
+    /// field of the profile fills the field instead (<see cref="ProfileFieldOf"/>). An entry whose value
     /// the provider did not state is left out.
     /// </summary>
     /// <param name="registration">The channel.</param>
@@ -215,7 +255,8 @@ internal static class WebProviderIdentitySnapshotBuilder
 
         foreach (var mapping in registration.Claims)
         {
-            if (Read(mapping.Source, principal, registration.ChannelType, logger) is { } value)
+            if (!mapping.FillsProfileField
+                && Read(mapping.Source, principal, registration.ChannelType, logger) is { } value)
             {
                 claims ??= new Dictionary<string, string>(StringComparer.Ordinal);
                 claims[mapping.Claim] = value;

@@ -5,9 +5,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 using Veriqa.Core.Configuration;
+using Veriqa.Core.TransactionEngine.Common;
 using Veriqa.Core.TransactionEngine.Configuration;
 using Veriqa.Core.TransactionEngine.Domain;
 using Veriqa.Core.TransactionEngine.Identity;
+using Veriqa.Core.TransactionEngine.Security;
 
 namespace Veriqa.Core.TransactionEngine.Services;
 
@@ -17,11 +19,17 @@ namespace Veriqa.Core.TransactionEngine.Services;
 /// two creation requests state the same expectations.
 /// </summary>
 /// <remarks>
+/// <para>
 /// The protection port is asked for once per operation and never held, exactly as
 /// <c>IChannelIdentityRepository</c> is: it is implemented by the composition that owns a key ring —
 /// the auth server — and a host taking the engine alone legitimately registers none. Injecting it
 /// would make that composition unbuildable and would pin a lifetime on an implementation that is not
 /// this assembly's to choose.
+/// </para>
+/// <para>
+/// The same holds for <see cref="SubjectPseudonymService"/>, asked for only when a type compared with
+/// <c>sub</c> is expected: it may be scoped.
+/// </para>
 /// </remarks>
 internal sealed class IdentityMatchService
 {
@@ -60,15 +68,29 @@ internal sealed class IdentityMatchService
     /// Computes the verdict of the comparison for a transaction that is being completed (L41).
     /// </summary>
     /// <remarks>
-    /// Nothing here refuses the completion: an empty container, an absent claim, a value that cannot
-    /// be restored and a plain mismatch all answer "no verdict" (E43). The decision on a transaction
-    /// whose confirming party did not match belongs to the relying party, not to the server.
+    /// <para>
+    /// A verdict refuses nothing: an empty container, an absent claim, a value that cannot be restored and a
+    /// plain mismatch all answer "no verdict" (E43). The decision on a transaction whose confirming party did
+    /// not match belongs to the relying party, not to the server.
+    /// </para>
+    /// <para>
+    /// One refusal exists, and it is not a verdict (SPEC-046 L53, E37): a type compared with <c>sub</c> is
+    /// expected and the <c>sub</c> its application receives cannot be calculated, whatever claims mapper is
+    /// registered: the core puts that <c>sub</c> into the input of any. Comparing with anything else would put
+    /// an identifier in place of one the application never receives. The refusal is decided by the expectation
+    /// alone — before any value is compared or restored — so a failed calculation never turns into "nothing
+    /// matched".
+    /// </para>
     /// </remarks>
     /// <param name="transaction">Transaction being completed.</param>
     /// <param name="resolvedIdentity">Identity of the party that confirmed.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Name of the matched declared type, or null when nothing matched.</returns>
-    public async ValueTask<string?> ComputeVerdictAsync(
+    /// <returns>
+    /// Name of the matched declared type, or null when nothing matched; a failure with
+    /// <see cref="TransactionErrorCodes.IssuedSubjectUnavailable"/> when the issued <c>sub</c> cannot be
+    /// calculated.
+    /// </returns>
+    public async ValueTask<Result<string?>> ComputeVerdictAsync(
         Transaction transaction,
         ResolvedIdentitySnapshot resolvedIdentity,
         CancellationToken cancellationToken)
@@ -76,11 +98,32 @@ internal sealed class IdentityMatchService
         var expectations = transaction.IdentityMatch?.Expectations;
         if (expectations is not { Count: > 0 })
         {
-            return null;
+            return Result<string?>.Success(null);
         }
 
-        using var scope = _scopeFactory.CreateScope();
-        var protector = scope.ServiceProvider.GetService<IIdentityValueProtector>();
+        var declaredTypes = await ResolveDeclaredTypesAsync(transaction, cancellationToken);
+
+        await using var scope = _scopeFactory.CreateAsyncScope();
+
+        string? issuedSubject = null;
+
+        if (ExpectsIssuedSubject(expectations, declaredTypes))
+        {
+            issuedSubject = await ResolveIssuedSubjectAsync(
+                scope.ServiceProvider,
+                transaction,
+                resolvedIdentity,
+                cancellationToken);
+
+            if (issuedSubject is null)
+            {
+                return Result<string?>.Failure(
+                    TransactionErrorCodes.IssuedSubjectUnavailable,
+                    "The subject issued to the application cannot be calculated, so the identity match cannot be made.");
+            }
+        }
+
+        var protector = scope.ServiceProvider.GetService<IStoredValueProtector>();
         if (protector is null)
         {
             // Only a composition holding the port can have written expectations in the first place,
@@ -89,15 +132,14 @@ internal sealed class IdentityMatchService
                 "Identity match skipped: no value protector is registered. TransactionId: {TransactionId}",
                 transaction.Id.ToString());
 
-            return null;
+            return Result<string?>.Success(null);
         }
-
-        var declaredTypes = await ResolveDeclaredTypesAsync(transaction, cancellationToken);
 
         var verdict = IdentityMatchVerdict.Compute(
             expectations,
             declaredTypes,
             resolvedIdentity,
+            issuedSubject,
             protector);
 
         if (verdict.UnreadableExpectations > 0)
@@ -110,7 +152,7 @@ internal sealed class IdentityMatchService
                 transaction.Id.ToString());
         }
 
-        return verdict.MatchedType;
+        return Result<string?>.Success(verdict.MatchedType);
     }
 
     /// <summary>
@@ -144,7 +186,7 @@ internal sealed class IdentityMatchService
         }
 
         using var scope = _scopeFactory.CreateScope();
-        var protector = scope.ServiceProvider.GetService<IIdentityValueProtector>();
+        var protector = scope.ServiceProvider.GetService<IStoredValueProtector>();
         if (protector is null)
         {
             _logger.LogWarning(
@@ -156,8 +198,11 @@ internal sealed class IdentityMatchService
         foreach (var (typeName, storedValue) in existing!)
         {
             if (!requested!.TryGetValue(typeName, out var repeatedValue)
-                || !protector.TryUnprotect(storedValue, out var stored)
-                || !protector.TryUnprotect(repeatedValue, out var repeated)
+                || !protector.TryUnprotect(StoredValuePurposes.IdentityMatchExpectations, storedValue, out var stored)
+                || !protector.TryUnprotect(
+                    StoredValuePurposes.IdentityMatchExpectations,
+                    repeatedValue,
+                    out var repeated)
                 || !string.Equals(stored, repeated, StringComparison.Ordinal))
             {
                 return false;
@@ -166,6 +211,84 @@ internal sealed class IdentityMatchService
 
         return true;
     }
+
+    /// <summary>
+    /// Whether the relying party states an expectation for a declared type compared with <c>sub</c>.
+    /// </summary>
+    /// <param name="expectations">Protected expectations stored with the transaction.</param>
+    /// <param name="declaredTypes">Comparable types the effective configuration declares.</param>
+    /// <returns><see langword="true"/> — such a type is expected.</returns>
+    private static bool ExpectsIssuedSubject(
+        IReadOnlyDictionary<string, string> expectations,
+        IReadOnlyList<ComparableIdentityType> declaredTypes) =>
+        declaredTypes.Any(type =>
+            IdentityMatchVerdict.IsComparedWithIssuedSubject(type) && expectations.ContainsKey(type.Name));
+
+    /// <summary>
+    /// The <c>sub</c> the application of the transaction receives (SPEC-046 R8, C26): what
+    /// <see cref="SubjectPseudonymService"/> decides, whatever claims mapper is registered — the core puts it
+    /// into the input of any. A mapper that returns a <c>sub</c> of its own is not followed: that <c>sub</c> is
+    /// unknown to the engine (E43).
+    /// </summary>
+    /// <param name="services">Provider of the scope of the comparison.</param>
+    /// <param name="transaction">Transaction being completed.</param>
+    /// <param name="resolvedIdentity">Identity of the party that confirmed.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The issued <c>sub</c>; null — it cannot be calculated.</returns>
+    private async ValueTask<string?> ResolveIssuedSubjectAsync(
+        IServiceProvider services,
+        Transaction transaction,
+        ResolvedIdentitySnapshot resolvedIdentity,
+        CancellationToken cancellationToken)
+    {
+        SubjectPseudonymOutcome outcome;
+
+        try
+        {
+            outcome = await services.GetRequiredService<SubjectPseudonymService>()
+                .ResolveAsync(transaction, resolvedIdentity.Subject, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            // A thrown failure is a refusal like any other: escaping, it would leave the transaction
+            // confirmed instead of failed. The message may carry values, so only the type is logged.
+            LogIssuedSubjectRefusal(transaction, exception.GetType().Name);
+
+            return null;
+        }
+
+        switch (outcome)
+        {
+            case SubjectPseudonymOutcome.Pseudonym pseudonym:
+                return pseudonym.Subject;
+
+            case SubjectPseudonymOutcome.Refused refused:
+                LogIssuedSubjectRefusal(transaction, refused.Reason.ToString());
+
+                return null;
+
+            default:
+                return resolvedIdentity.Subject;
+        }
+    }
+
+    /// <summary>
+    /// Logs that the completion is refused because the issued <c>sub</c> cannot be calculated. Neither the
+    /// <c>sub</c> nor any compared value is written.
+    /// </summary>
+    /// <param name="transaction">Transaction being completed.</param>
+    /// <param name="reason">Refusal reason or exception type.</param>
+    private void LogIssuedSubjectRefusal(Transaction transaction, string reason) =>
+        _logger.LogWarning(
+            "Identity match refused the completion: the sub issued to the application cannot be calculated. "
+            + "TransactionId: {TransactionId}, ClientId: {ClientId}, Reason: {Reason}",
+            transaction.Id.ToString(),
+            transaction.GetApplicationId(),
+            reason);
 
     /// <summary>
     /// Resolves the comparable types declared for the ownership levels of the transaction.

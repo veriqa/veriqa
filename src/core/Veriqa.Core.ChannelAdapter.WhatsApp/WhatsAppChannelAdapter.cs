@@ -993,8 +993,9 @@ internal sealed partial class WhatsAppChannelAdapter : IChannelAdapter
     {
         // The method builds a snapshot identified by the BSUID. The number is an optional attribute: present
         // only when the platform sent it, and then proven; the username is a hint for the relying party
-        // (preferred_username), never the identity. The display name is the first of profile name, username,
-        // number and BSUID that is there.
+        // (preferred_username), never the identity. The display name is the profile name, else the
+        // username; a sender with neither has none. WhatsApp states the name as one string, so there is no given
+        // name to state apart from it.
         var rawMetadata = BuildRawMetadata(message);
         var phoneNumber = TryNormalizeSenderPhone(message.SenderPhone);
         var username = TrimOrNull(message.SenderUsername);
@@ -1010,8 +1011,7 @@ internal sealed partial class WhatsAppChannelAdapter : IChannelAdapter
             ChannelType = ChannelTypes.WhatsApp,
             IsBot = false,
             ChannelUserId = channelUserId,
-            DisplayName = profileName ?? username ?? phoneNumber ?? channelUserId,
-            FirstName = profileName,
+            DisplayName = profileName ?? username,
             Username = username,
             PhoneNumber = phoneNumber,
             // The number is the account the message came from — proven by the platform (SPEC-041 L45). Without

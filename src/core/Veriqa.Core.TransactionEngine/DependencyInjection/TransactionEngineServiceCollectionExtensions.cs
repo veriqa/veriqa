@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Veriqa.Core.Configuration;
+using Veriqa.Core.TransactionEngine.CollectedClaims;
 using Veriqa.Core.TransactionEngine.Configuration;
 using Veriqa.Core.TransactionEngine.Diagnostics;
 using Veriqa.Core.TransactionEngine.Events;
@@ -13,6 +14,7 @@ using Veriqa.Core.TransactionEngine.Events.Channels;
 using Veriqa.Core.TransactionEngine.Identity;
 using Veriqa.Core.TransactionEngine.MessageTemplates;
 using Veriqa.Core.TransactionEngine.RestrictionPolicies;
+using Veriqa.Core.TransactionEngine.Security;
 using Veriqa.Core.TransactionEngine.Services;
 using Veriqa.Core.TransactionEngine.Store;
 
@@ -114,6 +116,53 @@ public static class TransactionEngineServiceCollectionExtensions
         // Enable validation at startup
         services.AddOptionsWithValidateOnStart<TransactionEngineOptions>();
 
+        // The master key of the installation and the keys derived from it (SPEC-046 R10). Handed the
+        // configuration instance the engine was registered with, for the same reason as the validator of
+        // the comparable identity types above.
+        services.TryAddSingleton(_ => new MasterKeyProvider(configuration));
+
+        // The switch of the transaction encryption (SPEC-046 C22), read once from the configuration instance the
+        // engine was registered with, like the master key above. Encryption needs the master key whichever store
+        // runs (SPEC-046 L33): the requirement is stated here, where the switch is, and the check of the master
+        // key refuses the start through it.
+        services.TryAddSingleton(_ => new TransactionEncryptionSetting(configuration));
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IMasterKeyRequirement, TransactionEncryptionMasterKeyRequirement>());
+
+        // The stored form of a transaction record in the shipped EF Core and Redis stores (SPEC-046 R13, R17): the
+        // protection of its fields, the fingerprint of the sign-in subject scope it is indexed by, and the mapper
+        // that applies both. Registered here rather than by the stores: both live in satellite assemblies and read
+        // the switch and the master key above.
+        services.TryAddSingleton<TransactionFieldProtection>();
+        services.TryAddSingleton<SignInScopeIndexFingerprint>();
+        services.TryAddSingleton<TransactionEntityMapper>();
+
+        // The pseudonym settings of an application (SPEC-046 R2, R3).
+        services.TryAddSingleton<SubjectPseudonymSettingsReader>();
+
+        // The calculation of a pseudonym (SPEC-046 C25). The shipped one is registered under its own type as
+        // well, and the port hands out that very instance. An integrator registers a calculation of its own
+        // with any lifetime, which is why the decision that calls it is scoped.
+        services.TryAddSingleton<UserRecordKeys>();
+        services.TryAddSingleton<BuiltInSubjectPseudonymCalculator>();
+        services.TryAddSingleton<ISubjectPseudonymCalculator>(
+            provider => provider.GetRequiredService<BuiltInSubjectPseudonymCalculator>());
+        services.TryAddScoped<SubjectPseudonymService>();
+
+        // Whether the collected claims store is protected, and the protected key of a core subject (SPEC-046
+        // R14). Registered with the engine, next to the record keys it is computed from, rather than with the
+        // store: it depends on the master key and the protection of stored values only.
+        services.TryAddSingleton<CollectedClaimsProtection>();
+
+        // The removal of the collected claims kept under a master key the installation moved away from (SPEC-046
+        // L52, E54), called by the start-up check of the master key; without a store it does nothing.
+        services.TryAddSingleton<CollectedClaimsKeyChangeCleanup>();
+
+        // The end of the check of the record of the master key (SPEC-046 L52): the check completes it, at the
+        // start or later when the transaction store did not answer at the start; the transfer of the open
+        // collected claims and the readiness of the auth server wait for it.
+        services.TryAddSingleton<MasterKeyRecordCheckCompletion>();
+
         // Messages (SPEC-036): the section a deployment writes them in, read by a configurator of its
         // own — the root of the section holds one member per kind while the options type keeps them in
         // a member, and services.Configure(section) cannot express that gap (§4.6, TPL-116).
@@ -190,6 +239,16 @@ public static class TransactionEngineServiceCollectionExtensions
         var builder = new TransactionEngineBuilder(services);
         configure(builder);
 
+        // The checks of the transaction encryption that do not concern the master key (SPEC-046 R16): the
+        // protection it needs, and where its keys are kept. Registered before the checks of the master key, so a
+        // start this refuses leaves the record of the master key as it was.
+        services.AddHostedService<TransactionEncryptionStartupCheck>();
+
+        // The checks of the master key (SPEC-046 L33), registered after the builder: the hosted
+        // services of the store — the migrations among them — start before the later of its two moments,
+        // and everything the host registers after the engine starts after it.
+        services.AddHostedService<MasterKeyStartupCheck>();
+
         // The background cleanup service is registered AFTER the builder on purpose: a relational store
         // registers its migration hosted service there, and the host starts hosted services one by one
         // in registration order, awaiting each StartAsync. Registered earlier, the cleanup cycle would
@@ -261,6 +320,8 @@ public static class TransactionEngineServiceCollectionExtensions
         services.AddVeriqaConfigKeyCatalog(configuration, IdentityMatchConfigKeys.Catalog);
         services.AddVeriqaConfigKeyCatalog(configuration, ClaimCompletionConfigKeys.Catalog);
         services.AddVeriqaConfigKeyCatalog(configuration, RestrictionPolicyConfigKeys.Catalog);
+        services.AddVeriqaConfigKeyCatalog(configuration, SecurityConfigKeys.Catalog);
+        services.AddVeriqaConfigKeyCatalog(configuration, SubjectPseudonymConfigKeys.Catalog);
 
         return services;
     }

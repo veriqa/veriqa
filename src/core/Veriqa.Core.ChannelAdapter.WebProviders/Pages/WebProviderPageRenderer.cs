@@ -33,6 +33,18 @@ namespace Veriqa.Core.ChannelAdapter.WebProviders.Pages;
 /// sign-in) or the line of an ended request — and adds nothing under it. A refusal ends with the button
 /// that closes its tab.
 /// </para>
+/// <para>
+/// The sign-in window and the confirmation page open the channel in their own tab and leave a mark in
+/// it when the page of the channel is served from the same origin as they are; otherwise their script
+/// opens it in a new tab, since the mark lives in session storage, which is bound to the origin, and the
+/// page behaves as without the mark. In a tab with the mark the script takes the way the page names
+/// (<see cref="WebProviderDepartureRule"/>) as soon as the page loads, before anything else: on to where
+/// that page would have gone, or back to it. The page of the direct way into the channel leaves the same
+/// mark, with no page under the tab: a refusal of the provider cancels the transaction by the cancel the
+/// mark names instead of going back. A tab with the mark and no way shows the page and is not
+/// closed — no page is under it. A tab without the mark — the channel opened on another device or from
+/// another origin — ignores the way.
+/// </para>
 /// </summary>
 internal static class WebProviderPageRenderer
 {
@@ -101,7 +113,10 @@ internal static class WebProviderPageRenderer
     /// <param name="closesTab">Whether the script closes the tab as soon as the page loads: the request
     /// is over and no action after the sign-in follows, so the page of the core under the tab, when
     /// there is one, shows the outcome. A tab the browser leaves open — among them the tab the scanner
-    /// page navigated to the channel — shows the page as rendered.</param>
+    /// page navigated to the channel — shows the page as rendered. So does a tab the sign-in window or
+    /// the confirmation page sent to the channel, where no page is under it: the script closes no tab
+    /// that holds their mark of this transaction, and takes the way of the view instead when it has
+    /// one.</param>
     /// <returns>The HTML of the page.</returns>
     public static string BuildSessionPage(
         WebProviderPageFrame frame,
@@ -121,7 +136,7 @@ internal static class WebProviderPageRenderer
 
         var closesTabAttribute = closesTab ? " " + WebProviderPageFields.ClosesTabAttribute : string.Empty;
         var cardAttributes =
-            $""" id="{WebProviderPageFields.PageElementId}" data-state-url="{Encode(frame.RouteUrl(WebProviderRoutes.PageStateSegment))}" data-fingerprint="{Encode(view.Fingerprint())}" data-remaining-ms="{remainingMs.ToString(CultureInfo.InvariantCulture)}"{closesTabAttribute} """;
+            $""" id="{WebProviderPageFields.PageElementId}" data-state-url="{Encode(frame.RouteUrl(WebProviderRoutes.PageStateSegment))}" data-fingerprint="{Encode(view.Fingerprint())}" data-remaining-ms="{remainingMs.ToString(CultureInfo.InvariantCulture)}"{closesTabAttribute}{DepartureAttributes(transactionId, view.Departure)} """;
 
         // The question focuses its default answer, whose ring stays off until a key is pressed.
         var script = string.Concat(
@@ -134,12 +149,18 @@ internal static class WebProviderPageRenderer
     /// <summary>
     /// Builds a page of one line — a refusal: an unknown link, a sign-in the provider did not confirm,
     /// a browser without the mark, an out-of-date form. It shows nothing of a session; nothing is left to
-    /// do on it, so it offers to close the tab.
+    /// do on it, so it offers to close the tab. A refusal that has a way (<see cref="WebProviderDepartureRule.ForNotice"/>)
+    /// also carries the script of the page, the transaction to tell the mark by and the way: in a tab the
+    /// sign-in window or the confirmation page sent to the channel, the script takes it back to that page as
+    /// soon as the page loads, and in a tab the direct way into the channel sent here a refusal of the
+    /// provider cancels the transaction by the mark; any other tab shows the refusal.
     /// </summary>
     /// <param name="frame">What the page is rendered within.</param>
     /// <param name="naturalKey">Natural Key of the line.</param>
+    /// <param name="departure">The way a tab holding the mark of the transaction is taken; <c>null</c> —
+    /// the page goes nowhere.</param>
     /// <returns>The HTML of the page.</returns>
-    public static string BuildNoticePage(WebProviderPageFrame frame, string naturalKey)
+    public static string BuildNoticePage(WebProviderPageFrame frame, string naturalKey, WebProviderNoticeDeparture? departure)
     {
         ArgumentNullException.ThrowIfNull(frame);
 
@@ -147,12 +168,43 @@ internal static class WebProviderPageRenderer
             $"""<div class="veriqa-status error" role="status">{Encode(frame.Localize(naturalKey))}</div>""",
             CorePageCloseAction.Row(frame.Localize(CorePageCloseAction.CloseText), frame.Localize(CorePageCloseAction.CloseHint)));
 
+        var cardAttributes = departure is not { } way
+            ? string.Empty
+            : $""" id="{WebProviderPageFields.PageElementId}"{DepartureAttributes(way.TransactionId, way.Way)} """;
+        var script = departure is null
+            ? CorePageCloseAction.Script(frame.CspNonce)
+            : CorePageCloseAction.Script(frame.CspNonce) + Script(frame.CspNonce);
+
         return BuildDocument(
             frame,
-            cardAttributes: string.Empty,
+            cardAttributes,
             body,
             PageStyles + CorePageCloseAction.Css,
-            CorePageCloseAction.Script(frame.CspNonce));
+            script);
+    }
+
+    /// <summary>
+    /// Builds the attributes of the card the script takes the way of a tab by: the transaction the mark
+    /// of the tab must name, and the way when there is one.
+    /// </summary>
+    /// <param name="transactionId">The transaction of the page.</param>
+    /// <param name="departure">The way.</param>
+    /// <returns>The attributes, leading space included.</returns>
+    private static string DepartureAttributes(string transactionId, WebProviderDeparture departure)
+    {
+        var way = departure switch
+        {
+            WebProviderDeparture.Continue => WebProviderPageFields.DepartureContinue,
+            WebProviderDeparture.Return => WebProviderPageFields.DepartureReturn,
+            WebProviderDeparture.Refused => WebProviderPageFields.DepartureRefused,
+            _ => null
+        };
+
+        var transaction = $" {WebProviderPageFields.DepartureTransactionAttribute}=\"{Encode(transactionId)}\"";
+
+        return way is null
+            ? transaction
+            : $"{transaction} {WebProviderPageFields.DepartureAttribute}=\"{way}\"";
     }
 
     /// <summary>

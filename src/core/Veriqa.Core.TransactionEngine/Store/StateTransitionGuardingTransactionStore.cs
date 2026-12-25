@@ -171,6 +171,17 @@ internal class StateTransitionGuardingTransactionStore : ITransactionStore, IDis
     public Task<bool> TryRecordClaimResultAsync(TransactionId id, ClaimCompletionResult result, CancellationToken cancellationToken = default)
         => _inner.TryRecordClaimResultAsync(id, result, cancellationToken);
 
+    /// <inheritdoc />
+    public bool KeepsMasterKeyRecord => _inner.KeepsMasterKeyRecord;
+
+    /// <inheritdoc />
+    public Task<MasterKeyRecord?> GetMasterKeyRecordAsync(CancellationToken cancellationToken = default)
+        => _inner.GetMasterKeyRecordAsync(cancellationToken);
+
+    /// <inheritdoc />
+    public Task<bool> TryReplaceMasterKeyRecordAsync(MasterKeyRecord? expected, MasterKeyRecord? replacement, CancellationToken cancellationToken = default)
+        => _inner.TryReplaceMasterKeyRecordAsync(expected, replacement, cancellationToken);
+
     /// <summary>
     /// Disposes the inner store the guard owns, mirroring what the container would have done to it
     /// had the registration not been replaced by one returning this wrapper.

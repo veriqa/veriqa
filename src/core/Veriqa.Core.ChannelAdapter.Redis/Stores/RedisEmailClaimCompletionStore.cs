@@ -306,6 +306,18 @@ return redis.call('HGET', KEYS[2], 'LinkAddress')";
     }
 
     /// <inheritdoc />
+    public async Task<TimeSpan> ReadMailWindowLeftAsync(string key, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // The window of a counter is the time to live of its key.
+        var left = await _db.KeyTimeToLiveAsync(CounterKey(key));
+
+        return left is { } time && time > TimeSpan.Zero ? time : TimeSpan.Zero;
+    }
+
+    /// <inheritdoc />
     public Task SetCodeAsync(
         string transactionId,
         EmailClaimCode code,

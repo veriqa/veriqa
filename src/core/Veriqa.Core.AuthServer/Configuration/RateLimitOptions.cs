@@ -131,6 +131,24 @@ public sealed class RateLimitOptions
     public const string HopSignalPolicyName = "hop-signal";
 
     /// <summary>
+    /// Policy name for the device authorization endpoint (POST /connect/device, RFC 8628 §3.1): every
+    /// accepted request creates a sign-in transaction, so it is limited the way <see cref="AuthorizePolicyName"/>
+    /// limits the browser sign-in — one bucket for the whole instance, and a bucket of its own.
+    /// <para>
+    /// It is applied inside the OpenIddict pipeline and not by the rate limiting middleware: OpenIddict
+    /// answers the request while the authentication middleware runs, before the rate limiter is reached.
+    /// </para>
+    /// </summary>
+    public const string DeviceAuthorizationPolicyName = "device-authorization";
+
+    /// <summary>
+    /// Policy name for the verification address of a device sign-in (GET and POST /auth/device, RFC 8628
+    /// §3.3). One bucket for the whole instance: the codes are short, and the limit is what keeps them from
+    /// being guessed, so the form and the address carrying the code spend the same budget.
+    /// </summary>
+    public const string DeviceVerificationPolicyName = "device-verification";
+
+    /// <summary>
     /// Message shown when the request limit is exceeded.
     /// </summary>
     public const string RateLimitExceededMessage = "Too many requests";
@@ -342,6 +360,31 @@ public sealed class RateLimitOptions
     /// Default: 60.
     /// </summary>
     public int HopSignalWindowSeconds { get; set; } = 60;
+
+    /// <summary>
+    /// Maximum device authorization requests (RFC 8628) per period.
+    /// Default: 200 — one request per sign-in of a device, and the bucket is one for the whole instance.
+    /// </summary>
+    public int DeviceAuthorizationPermitLimit { get; set; } = 200;
+
+    /// <summary>
+    /// Window period for device authorization requests (seconds).
+    /// Default: 60.
+    /// </summary>
+    public int DeviceAuthorizationWindowSeconds { get; set; } = 60;
+
+    /// <summary>
+    /// Maximum requests to the verification address of a device sign-in per period, with a code or without.
+    /// Default: 400 — twice the device authorization requests: a sign-in by a typed code opens the page and
+    /// sends the form.
+    /// </summary>
+    public int DeviceVerificationPermitLimit { get; set; } = 400;
+
+    /// <summary>
+    /// Window period for requests to the verification address of a device sign-in (seconds).
+    /// Default: 60.
+    /// </summary>
+    public int DeviceVerificationWindowSeconds { get; set; } = 60;
 
     /// <summary>
     /// Maximum authentication attempts per user per period.

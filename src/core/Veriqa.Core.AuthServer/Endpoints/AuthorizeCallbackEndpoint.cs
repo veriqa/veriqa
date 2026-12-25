@@ -962,12 +962,8 @@ public static class AuthorizeCallbackEndpoint
         CorePageBrandingResolver brandingResolver,
         IAuthPageLanguageRegistry languageRegistry)
     {
-        // 1. Delete the browser nonce cookie (Path matches the one set in AuthorizeEndpoint):
-        //    this sign-in attempt is over regardless of the answer.
-        httpContext.Response.Cookies.Delete(OidcConstants.BrowserNonceCookieName, new CookieOptions
-        {
-            Path = $"{httpContext.Request.PathBase}{OidcEndpoints.AuthorizeCallback}"
-        });
+        // 1. Delete the browser nonce cookies: this sign-in attempt is over regardless of the answer.
+        DeleteBrowserNonceCookies(httpContext);
 
         // 2. Return the error to the client, in the response mode the request asked for. This path
         //    assembles the response by hand — it never reaches OpenIddict — so the mode has to be
@@ -1380,9 +1376,12 @@ public static class AuthorizeCallbackEndpoint
         //    check is reached by one in an answerable state. It sits BEFORE the nonce check and does
         //    not silence the sign-in path: a login transaction always carries an OIDC context, so a
         //    missing or foreign nonce cookie on one still refuses below (SPEC-002 §4.3, §10.7).
+        //    A sign-in started by a device (RFC 8628) is answered the same way: it does carry an OIDC
+        //    context, but no browser was ever bound to it and there is no redirect to make — the device
+        //    learns the outcome by polling the token endpoint.
         //    This is the server-side layer of the requirement; the renderer's no-navigation mode is
         //    the first one, and it holds only for the shipped renderer.
-        if (transaction.OidcContext is null)
+        if (transaction.OidcContext is null || transaction.IsStartedByDevice())
         {
             return await TransactionEntryUnavailableResultAsync(
                 httpContext, promptLocalizer, language, brandingResolver);
@@ -1493,10 +1492,38 @@ public static class AuthorizeCallbackEndpoint
     /// <returns>An empty 303 result carrying the callback address, path base included.</returns>
     internal static IResult SeeOtherToCallback(HttpContext httpContext, TransactionId transactionId)
     {
-        httpContext.Response.Headers.Location =
-            $"{httpContext.Request.PathBase}{TransactionStatusMessageFactory.BuildCallbackUrl(SessionIdMapper.ToSessionId(transactionId))}";
+        httpContext.Response.Headers.Location = CallbackLocation(httpContext, transactionId);
 
         return Results.StatusCode(StatusCodes.Status303SeeOther);
+    }
+
+    /// <summary>
+    /// The address of the callback of a transaction as a response sends the browser there.
+    /// </summary>
+    /// <param name="httpContext">Current request.</param>
+    /// <param name="transactionId">The transaction.</param>
+    /// <returns>The callback address, path base included.</returns>
+    internal static string CallbackLocation(HttpContext httpContext, TransactionId transactionId) =>
+        $"{httpContext.Request.PathBase}{TransactionStatusMessageFactory.BuildCallbackUrl(SessionIdMapper.ToSessionId(transactionId))}";
+
+    /// <summary>
+    /// Deletes the cookies of the browser nonce of a sign-in whose attempt is over: the one of the callback and
+    /// the one of the page a link of a letter opens (SPEC-016 EM-218). Each is deleted with the path
+    /// <c>AuthorizeEndpoint</c> set it with, path base included — otherwise the browser does not match the
+    /// cookie for deletion.
+    /// </summary>
+    /// <param name="httpContext">Current request.</param>
+    private static void DeleteBrowserNonceCookies(HttpContext httpContext)
+    {
+        httpContext.Response.Cookies.Delete(OidcConstants.BrowserNonceCookieName, new CookieOptions
+        {
+            Path = $"{httpContext.Request.PathBase}{OidcEndpoints.AuthorizeCallback}"
+        });
+
+        httpContext.Response.Cookies.Delete(OidcConstants.EmailLinkTabCookieName, new CookieOptions
+        {
+            Path = $"{httpContext.Request.PathBase}{EmailEndpointPaths.Confirm}"
+        });
     }
 
     /// <summary>
@@ -1605,12 +1632,8 @@ public static class AuthorizeCallbackEndpoint
 
         await httpContext.SignInAsync(OidcConstants.CookieAuthScheme, new ClaimsPrincipal(identity));
 
-        // 7. Delete the browser nonce cookie (Path matches the one set in AuthorizeEndpoint —
-        // including PathBase, otherwise the browser will not match the cookie for deletion)
-        httpContext.Response.Cookies.Delete(OidcConstants.BrowserNonceCookieName, new CookieOptions
-        {
-            Path = $"{httpContext.Request.PathBase}{OidcEndpoints.AuthorizeCallback}"
-        });
+        // 7. Delete the browser nonce cookies: the sign-in attempt is over.
+        DeleteBrowserNonceCookies(httpContext);
 
         // 8. Build the redirect URL to /connect/authorize with the original OIDC parameters.
         // PathBase is required: Location is returned to the browser as-is, and without the prefix behind
@@ -1661,6 +1684,10 @@ public static class AuthorizeCallbackEndpoint
     /// nowhere (<see cref="TransactionEntryUnavailableResultAsync"/>) and not with the page of an expired
     /// sign-in. The check is made here because every path of the callback that answers a found
     /// transaction with this page passes through this method.
+    /// <para>
+    /// A sign-in started by a device (RFC 8628) gets the same neutral page: no browser is bound to it, so
+    /// this address was never its own.
+    /// </para>
     /// </remarks>
     /// <param name="httpContext">Current request.</param>
     /// <param name="transaction">The transaction the page concerns.</param>
@@ -1675,7 +1702,7 @@ public static class AuthorizeCallbackEndpoint
         string language,
         CorePageBrandingResolver brandingResolver)
     {
-        if (transaction.OidcContext is null)
+        if (transaction.OidcContext is null || transaction.IsStartedByDevice())
         {
             return await TransactionEntryUnavailableResultAsync(
                 httpContext, promptLocalizer, language, brandingResolver);

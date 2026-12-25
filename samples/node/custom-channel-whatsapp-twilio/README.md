@@ -221,7 +221,7 @@ leaves the adapter.
 
 The user of an event is the sender of the message: `channel_user_id` and `phone_number` are its number in
 E.164, stated as verified (`phone_number_verified: true`) — the message came from it; the display name is
-its WhatsApp profile name (or the number), and `raw_metadata` carries `whatsapp_message_id` (the
+its WhatsApp profile name (`null` when it has none), and `raw_metadata` carries `whatsapp_message_id` (the
 `MessageSid`) and `message_type`.
 
 That is the **automatic** way of obtaining the phone number, and the registration declares it

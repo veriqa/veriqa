@@ -71,6 +71,11 @@ namespace Veriqa.Core.AuthServer.UI;
 /// <item><description>the button of the address step of the email block is enabled only while the address
 /// input holds an address — rendered so by the server and kept so as the user types; the server judges the
 /// address;</description></item>
+/// <item><description>"Send again" of the email block waits out the interval between two mails (SPEC-041
+/// L102): for what was left of it when the page was rendered, the link is disabled and names the wait, then
+/// it is the plain link again — so it never leads to an address step whose mail the server would refuse as
+/// too soon. The server renders it enabled; a page without the script keeps the refusal of the
+/// block;</description></item>
 /// <item><description>a confirmed sign-in whose details are all given is not a change: the page waits for
 /// its completion instead of reloading into the finalization;</description></item>
 /// <item><description>a final state the page was rendered in

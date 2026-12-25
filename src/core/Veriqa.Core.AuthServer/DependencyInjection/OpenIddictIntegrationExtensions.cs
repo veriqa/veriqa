@@ -11,6 +11,7 @@ using Microsoft.Extensions.Options;
 using Veriqa.Core.AuthServer.Configuration;
 using Veriqa.Core.AuthServer.Configuration.Resolution;
 using Veriqa.Core.AuthServer.Constants;
+using Veriqa.Core.AuthServer.DeviceAuthorization;
 using Veriqa.Core.AuthServer.Endpoints;
 using Veriqa.Core.AuthServer.HopMode;
 using Veriqa.Core.AuthServer.Hubs;
@@ -21,6 +22,7 @@ using Veriqa.Core.ChannelAdapter.Pipeline;
 using Veriqa.Core.Configuration;
 using Veriqa.Core.TransactionEngine.CollectedClaims;
 using Veriqa.Core.TransactionEngine.DependencyInjection;
+using Veriqa.Core.TransactionEngine.Security;
 
 namespace Veriqa.Core.AuthServer.DependencyInjection;
 
@@ -195,10 +197,38 @@ public static class OpenIddictIntegrationExtensions
         // engine was wired; a resolver of the host is left untouched and still wins over both.
         services.ReplaceShippedClientTenantResolver<OidcClientTenantResolver>();
 
+        // Pseudonyms of the clients need the master key: the startup check of the engine asks this
+        // requirement and refuses the start without it. Registered here for the same reason — both entry
+        // points pass through this call, and the engine collects the requirements when it resolves the check.
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IMasterKeyRequirement, SubjectPseudonymMasterKeyRequirement>());
+
+        // Not ready until the record of the master key is checked (SPEC-046 L52): when the transaction store did not
+        // answer at the start the host comes up anyway (SPEC-012 CFG-260), and the check ends only once it answers.
+        // Registered here for the same reason as the requirement above; the guard keeps the name of the check
+        // unique when the call is repeated.
+        if (services.All(descriptor => descriptor.ServiceType != typeof(MasterKeyRecordReadinessCheck)))
+        {
+            services.AddSingleton<MasterKeyRecordReadinessCheck>();
+            services.AddHealthChecks()
+                .AddCheck<MasterKeyRecordReadinessCheck>(
+                    MasterKeyRecordReadinessCheck.Name,
+                    tags: [InfrastructureConfigConstants.ReadinessTag]);
+        }
+
         services.AddVeriqaDbContext(configureDatabase);
         services.AddVeriqaOpenIddictServer(configuration, environment);
         services.AddVeriqaAuthentication();
         services.AddVeriqaInfrastructure();
+
+        // Deletion of the clients removed from the Clients section (SPEC-002 §8.3). Registered after the
+        // infrastructure, so it starts once the client seeder has marked the records it writes. Only for a
+        // store the host configured: the built-in one is empty at every start and is shared by all hosts of
+        // one process, where a record without an entry belongs to a neighbouring host.
+        if (configureDatabase is not null)
+        {
+            services.AddHostedService<RemovedClientCleanupService>();
+        }
 
         // Pruning of the OpenIddict token and authorization records, on every store provider.
         // Registered after the infrastructure, so it starts once the database migration has run.
@@ -436,6 +466,17 @@ public static class OpenIddictIntegrationExtensions
                     o.QueueLimit = 0;
                 });
 
+                // Limit on the verification address of a device sign-in (GET and POST /auth/device, RFC 8628
+                // §5.1) — one global bucket over the typed code and the code of the address: the limit is
+                // what keeps a short code from being guessed. Defined whatever the clients are.
+                limiterOptions.AddFixedWindowLimiter(RateLimitOptions.DeviceVerificationPolicyName, o =>
+                {
+                    o.PermitLimit = rateLimitCore.Read(RateLimitConfigKeys.DeviceVerificationPermitLimit);
+                    o.Window = TimeSpan.FromSeconds(
+                        rateLimitCore.Read(RateLimitConfigKeys.DeviceVerificationWindowSeconds));
+                    o.QueueLimit = 0;
+                });
+
                 // Limit on the receiver of client signals of the launch page (POST {HopPath}/{hop_token},
                 // SPEC-025 HOP-061, HOP-066b) — a bucket of its own, apart from the presentation's, with
                 // the same kind of key: an exhausted budget of the receiver refuses signals only.
@@ -551,16 +592,26 @@ public static class OpenIddictIntegrationExtensions
         endpoints.MapTransactionEntryEndpoint(RateLimitOptions.ConfirmationPagesPolicyName);
         endpoints.MapTransactionConfirmEndpoint(RateLimitOptions.ConfirmationPagesPolicyName);
 
+        // Verification address of a device sign-in (RFC 8628 §3.3): the address of the QR code of the device
+        // and the page a person types the code on. OpenIddict validates the code and passes the request on.
+        // Mapped always: without a client allowed the device authorization no code exists, and the page
+        // answers every code with the same error.
+        endpoints.MapDeviceVerificationEndpoint(RateLimitOptions.DeviceVerificationPolicyName);
+
         // Hop resolve endpoint (SPEC-025 HOP-060, HOP-125): mapped only where hop can be on — at the core
         // level for a registered channel, or at a level bound above it, which startup cannot see. Where
         // it is off everywhere the route does not exist, and its path answers as any unknown one does.
         // A channel whose link carries no transaction maps it as well, when the channel can be available
         // to a layer: the QR code of such a channel is a hop URL whatever the switch states, and the route
         // is where that URL leads. A channel of this kind that is switched off is issued no hop URL and
-        // maps nothing.
+        // maps nothing. A client allowed the device authorization maps it too: the phone enters a sign-in
+        // started by a device through this route, whatever the switch and the QR mode state. Like the
+        // switch of a client entry, the permission is read once, at startup.
         var hopModeSettings = endpoints.ServiceProvider.GetRequiredService<HopModeSettings>();
         var codeChannelServed = HopChannelModes.IsCodeChannelServed(endpoints.ServiceProvider, hopModeSettings);
-        if (hopModeSettings.IsResolveEndpointMapped || codeChannelServed)
+        var deviceSignInServed = endpoints.ServiceProvider.GetRequiredService<OidcClientsOptionsAccessor>()
+            .Current.Clients.Any(static client => client.AllowDeviceAuthorization);
+        if (hopModeSettings.IsResolveEndpointMapped || codeChannelServed || deviceSignInServed)
         {
             endpoints.MapHopResolveEndpoint(hopModeSettings.HopPath, RateLimitOptions.HopResolvePolicyName);
         }
@@ -569,9 +620,9 @@ public static class OpenIddictIntegrationExtensions
         // where signals can be accepted — at the core level, or at a level bound above it. Where they are
         // off without such a level the path answers POST as a route without the method does (405). The
         // page of a channel whose link carries no transaction sends the same signals, so the receiver
-        // follows the route such a channel maps.
+        // follows the route such a channel maps, and so do the pages of a sign-in started by a device.
         if (hopModeSettings.IsSignalReceiverMapped
-            || (codeChannelServed && hopModeSettings.MayAcceptClientSignals))
+            || ((codeChannelServed || deviceSignInServed) && hopModeSettings.MayAcceptClientSignals))
         {
             endpoints.MapHopSignalEndpoint(hopModeSettings.HopPath, RateLimitOptions.HopSignalPolicyName);
         }

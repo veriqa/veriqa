@@ -124,6 +124,22 @@ internal sealed class ClaimCompletionCrossDevicePage : IClaimCompletionCrossDevi
     }
 
     /// <summary>
+    /// Whether the surface the form of the transaction is on is opened by the form token: the page of the
+    /// device that confirmed the sign-in, and for a sign-in started by a device the "sign-in page" as well —
+    /// no browser started it (RFC 8628), so there is no callback binding to act by, and the form opens by the
+    /// token on the phone the sign-in is confirmed on.
+    /// </summary>
+    /// <param name="transaction">The transaction, in the claims completion or past it.</param>
+    /// <returns>true — the form token is the right of the form.</returns>
+    internal static bool IsFormTokenSurface(Transaction transaction) =>
+        transaction.ClaimCompletion?.Surface switch
+        {
+            WebStepSurface.CrossDevicePage => true,
+            WebStepSurface.InitiatingPage => CoreQuestionPage.IsDeviceSignIn(transaction),
+            _ => false
+        };
+
+    /// <summary>
     /// Issues the form token of the transaction where the right of the token would hold (SPEC-041 N78): the web
     /// step shown on this surface, before any token. The write is conditional, so of two requests for the same
     /// transaction only one gets a token; the other is told none was issued. A token issued tells the sign-in page
@@ -138,7 +154,8 @@ internal sealed class ClaimCompletionCrossDevicePage : IClaimCompletionCrossDevi
         if (read.IsFailure
             || read.Value is not { ChannelIdentitySnapshot: { } snapshot } transaction
             || transaction.GetCurrentClaimCompletionStep() is not ClaimCompletionStep.WebStep
-            || transaction.ClaimCompletion is not { Surface: WebStepSurface.CrossDevicePage, FormTokenHash: null })
+            || transaction.ClaimCompletion is not { FormTokenHash: null }
+            || !IsFormTokenSurface(transaction))
         {
             return null;
         }

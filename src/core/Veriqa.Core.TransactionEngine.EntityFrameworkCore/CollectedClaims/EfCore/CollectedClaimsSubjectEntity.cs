@@ -21,7 +21,8 @@ internal sealed class CollectedClaimsSubjectEntity
     public string TenantSegment { get; set; } = string.Empty;
 
     /// <summary>
-    /// Core subject (<c>channel_type:channel_user_id</c>, CA-022).
+    /// Key of the record as the core passed it: <c>channel_type:channel_user_id</c> (CA-248) while the store is
+    /// open, the protected record key while the core protects it (SPEC-046 R14).
     /// </summary>
     public string Subject { get; set; } = string.Empty;
 

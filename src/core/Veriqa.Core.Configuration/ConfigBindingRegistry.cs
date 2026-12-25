@@ -338,7 +338,7 @@ internal sealed class ConfigBindingRegistry : IConfigBindings, IConfigCoreBindin
                 return outcome;
             }
 
-            outcome = WithinDomain(outcome, declaredDomain);
+            outcome = WithinDomain(outcome, key, ConfigLevel.Core, declaredDomain);
 
             return outcome.IsRejected && overSilentRecord is not null
                 ? outcome with { OverSilentRecord = overSilentRecord(dimensions) }
@@ -448,7 +448,7 @@ internal sealed class ConfigBindingRegistry : IConfigBindings, IConfigCoreBindin
             var declared = binding;
 
             binding = async (scope, dimensions, cancellationToken) =>
-                WithinDomain(await declared(scope, dimensions, cancellationToken), domain);
+                WithinDomain(await declared(scope, dimensions, cancellationToken), key, level, domain);
         }
 
         if (!_bindings.TryAdd((key.Name, level), binding))
@@ -477,17 +477,39 @@ internal sealed class ConfigBindingRegistry : IConfigBindings, IConfigCoreBindin
     /// covers (CFG-246), and the resolution cannot tell "rejected" from "never stated" once both have
     /// become None.
     /// </para>
+    /// <para>
+    /// A key declaring <see cref="ConfigValueRejectionPolicy.RefuseResolution"/> has no such outcome: its
+    /// rejection leaves the read as an exception, so no caller, the caching layer included, can take it
+    /// for a level that stated nothing.
+    /// </para>
     /// </summary>
     /// <typeparam name="T">Type of the setting value.</typeparam>
     /// <param name="outcome">What the level stated.</param>
+    /// <param name="key">Setting key.</param>
+    /// <param name="level">Level that stated the value.</param>
     /// <param name="domain">Domain declared by the key.</param>
     /// <returns>The value, or a rejection carrying <see cref="LayerValue{T}.None"/>.</returns>
+    /// <exception cref="ConfigValueRejectedException">
+    /// The value is outside the domain, and the key refuses the resolution over it.
+    /// </exception>
     private static ConfigLevelOutcome<T> WithinDomain<T>(
         ConfigLevelOutcome<T> outcome,
-        ConfigValueDomain<T> domain) =>
-        !outcome.Value.HasValue || domain.Admits(outcome.Value.Value!, out _)
-            ? outcome
-            : ConfigLevelOutcome<T>.Rejected;
+        ConfigKey<T> key,
+        ConfigLevel level,
+        ConfigValueDomain<T> domain)
+    {
+        if (!outcome.Value.HasValue || domain.Admits(outcome.Value.Value!, out _))
+        {
+            return outcome;
+        }
+
+        if (key.RefusesResolution)
+        {
+            throw new ConfigValueRejectedException(key.Name, level);
+        }
+
+        return ConfigLevelOutcome<T>.Rejected;
+    }
 }
 
 /// <summary>

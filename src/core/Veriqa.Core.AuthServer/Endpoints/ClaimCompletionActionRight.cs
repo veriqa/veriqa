@@ -177,7 +177,8 @@ internal sealed class ClaimCompletionActionRight
 
         var found = await _transactionService.GetTransactionAsync(transactionId, httpContext.RequestAborted);
         if (found.IsFailure
-            || found.Value.ClaimCompletion is not { Surface: WebStepSurface.CrossDevicePage } completion
+            || found.Value.ClaimCompletion is not { } completion
+            || !ClaimCompletionCrossDevicePage.IsFormTokenSurface(found.Value)
             || !ClaimFormToken.Matches(formToken, completion.FormTokenHash))
         {
             return (null, language, await _pages.CrossDeviceLinkUnavailableAsync(httpContext, language));

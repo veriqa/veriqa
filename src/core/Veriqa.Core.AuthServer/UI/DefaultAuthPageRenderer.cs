@@ -348,6 +348,23 @@ public sealed class AuthPageRenderContext
     public string? TransactionType { get; init; }
 
     /// <summary>
+    /// The address the address field of the Email form is filled with: the <c>login_hint</c> the relying
+    /// party stated for the transaction, when the Email channel takes it as an address (OIDC Core §3.1.2.1).
+    /// null — no hint, a hint that is not an address, or the scanner page, which whoever scans the code sees.
+    /// Personal data: a renderer puts it into the field and nowhere else.
+    /// </summary>
+    public string? EmailLoginHint { get; init; }
+
+    /// <summary>
+    /// Whether the <c>login_hint</c> of the transaction was stated by an authenticated client — the
+    /// server-to-server request of a confirmation, a pushed authorization request of a confidential client —
+    /// so that the page may send the Email form with <see cref="EmailLoginHint"/> by itself, once, when Email
+    /// is the only channel offered and its form is available. <see langword="false"/> — the hint only fills
+    /// the field.
+    /// </summary>
+    public bool LoginHintTrusted { get; init; }
+
+    /// <summary>
     /// Subject of the confirmation, ready and localized as PLAIN text, shown when the deployment put
     /// this surface into the set of subject-display surfaces (SPEC-012 §4.11, CFG-104); null or empty —
     /// the page shows no subject and its markup is unchanged.
@@ -904,16 +921,45 @@ internal sealed class DefaultAuthPageRenderer : IAuthPageRenderer
     private const string ChannelButtonSelector = "a." + ChannelButtonClass;
 
     /// <summary>
-    /// Attributes of a channel link that opens the channel in a new tab: the page that opened it stays
-    /// under it and follows the transaction.
+    /// Target of a channel link that opens the channel in a new tab (<see cref="NewTabLinkAttributes"/>).
     /// </summary>
-    private const string NewTabLinkAttributes = " target=\"_blank\" rel=\"noopener noreferrer\"";
+    private const string NewTabTarget = "_blank";
 
     /// <summary>
-    /// Attributes of a channel link that opens the channel in the tab of the page itself. The address of
-    /// the scanner page carries the hop token, so it is still kept out of the Referer.
+    /// Relation of a channel link that opens the channel in a new tab (<see cref="NewTabLinkAttributes"/>).
+    /// </summary>
+    private const string NewTabRel = "noopener noreferrer";
+
+    /// <summary>
+    /// Attributes of a channel link that opens the channel in a new tab: the page that opened it stays
+    /// under it and follows the transaction. The page script gives a link of
+    /// <see cref="SameTabLinkAttributes"/> the same target and relation where its channel is served from
+    /// another origin (<see cref="AuthPageScriptChannelDeparture"/>).
+    /// </summary>
+    private const string NewTabLinkAttributes = $" target=\"{NewTabTarget}\" rel=\"{NewTabRel}\"";
+
+    /// <summary>
+    /// Attributes of a channel link that opens the channel in the tab of the page itself — the link into a
+    /// channel whose chat is a page of the core (<see cref="ChannelLinkTargetAttributes"/>). It carries no
+    /// target, which is what <see cref="SameTabChannelButtonSelector"/> finds it by. The address of the
+    /// scanner page carries the hop token, so it is still kept out of the Referer.
     /// </summary>
     private const string SameTabLinkAttributes = " rel=\"noreferrer\"";
+
+    /// <summary>
+    /// Selector of a channel button that opens the channel in the tab of the page
+    /// (<see cref="SameTabLinkAttributes"/>): the one channel link without a target — the link of
+    /// <see cref="NewTabLinkAttributes"/>, the mail-client button and the button of the start by a code all
+    /// carry one.
+    /// </summary>
+    private const string SameTabChannelButtonSelector = ChannelButtonSelector + ":not([target])";
+
+    /// <summary>
+    /// Key of the record a page leaves in the session storage of its tab before it sends its email form by
+    /// itself (<see cref="AuthPageScriptEmailAutoSubmit"/>): the address of the page, so that a reload or a
+    /// return to it sends no second mail.
+    /// </summary>
+    private const string EmailAutoSubmitStorageKey = "veriqa.email-auto-submit";
 
     /// <summary>
     /// Prefix of the identifier of a channel panel, followed by the channel type
@@ -2042,7 +2088,8 @@ internal sealed class DefaultAuthPageRenderer : IAuthPageRenderer
                         linkAttributes,
                         ChannelHopQrEntry(channel, context),
                         splitPanels && panelShowsQrCode,
-                        IsSignIn(context));
+                        IsSignIn(context),
+                        context.EmailLoginHint);
                 }
                 else
                 {
@@ -2056,7 +2103,8 @@ internal sealed class DefaultAuthPageRenderer : IAuthPageRenderer
                         lang,
                         EmailPullForm.MailOf(channel),
                         withRevealButton: hasMultipleChannels,
-                        isSignIn: IsSignIn(context));
+                        isSignIn: IsSignIn(context),
+                        emailValue: context.EmailLoginHint);
                 }
             }
             else
@@ -2112,7 +2160,7 @@ internal sealed class DefaultAuthPageRenderer : IAuthPageRenderer
                         sb.AppendLine("            <span class=\"veriqa-tooltip-host\">");
                     }
 
-                    sb.AppendLine($"            <a href=\"{HtmlEncode(channel.DeepLinkUrl)}\" class=\"veriqa-btn veriqa-btn-channel {btnClass}\"{ChannelLinkTargetAttributes(channel, context)}{btnTooltip}{linkAttributes}>");
+                    sb.AppendLine($"            <a href=\"{HtmlEncode(channel.DeepLinkUrl)}\" class=\"veriqa-btn veriqa-btn-channel {btnClass}\"{ChannelLinkTargetAttributes(channel)}{btnTooltip}{linkAttributes}>");
                     sb.AppendLine($"                {btnIcon}{btnLabelMarkup}");
                     sb.AppendLine("            </a>");
                     if (clipsBtnLabel)
@@ -2843,6 +2891,7 @@ internal sealed class DefaultAuthPageRenderer : IAuthPageRenderer
     /// form as one column in the middle; false — the sections are laid out as on any other card.
     /// </param>
     /// <param name="isSignIn">Whether the transaction is a sign-in: the link to the email form names the act.</param>
+    /// <param name="emailValue">The address the field of the form is filled with; null — the field is empty.</param>
     private void AppendEmailPushPanel(
         StringBuilder sb,
         CorePageTexts texts,
@@ -2854,7 +2903,8 @@ internal sealed class DefaultAuthPageRenderer : IAuthPageRenderer
         string linkAttributes,
         string? hopQrEntry,
         bool split,
-        bool isSignIn)
+        bool isSignIn,
+        string? emailValue)
     {
         // The method renders the Push section (QR + button) and the hidden Pull section (email entry).
         // INVARIANT: exactly one email panel is rendered on the page (Push OR Pull —
@@ -2936,9 +2986,16 @@ internal sealed class DefaultAuthPageRenderer : IAuthPageRenderer
 
         var pullSectionClass = split ? $" class=\"{SplitSingleClass}\"" : string.Empty;
 
+        // The "OR" block — the divider and the link that opens the form — is one element, the last one of the
+        // section, so the page script can move it whole: where the panels stand one under another as buttons it
+        // goes after the last panel, since the way to the form is one more way in after every channel button,
+        // and it comes back here wherever the panel of Email is open on its own (SPEC-025 HOP-205). It is never
+        // copied, so its ids stay single on the page.
         sb.AppendLine($$"""
-                        <div class="veriqa-divider">{{HtmlEncode(orText)}}</div>
-                        <button class="veriqa-text-link" id="veriqa-show-pull" type="button">{{HtmlEncode(fallbackText)}}</button>
+                        <div class="veriqa-email-or" id="veriqa-email-or">
+                            <div class="veriqa-divider">{{HtmlEncode(orText)}}</div>
+                            <button class="veriqa-text-link" id="veriqa-show-pull" type="button">{{HtmlEncode(fallbackText)}}</button>
+                        </div>
             {{pushSectionEnd}}
                     <div id="veriqa-pull-section"{{pullSectionClass}} style="display:none;">
                         <button class="veriqa-text-link" id="veriqa-show-push" type="button">{{backMarkup}}</button>
@@ -2949,7 +3006,7 @@ internal sealed class DefaultAuthPageRenderer : IAuthPageRenderer
                                 id="veriqa-email-input"
                                 type="email"
                                 name="{{EmailFieldName}}"
-                                autocomplete="email"
+                                autocomplete="email"{{EmailValueAttribute(emailValue)}}
                                 placeholder="{{HtmlEncode(placeholder)}}"
                                 aria-label="{{HtmlEncode(inputLabel)}}"
                                 required
@@ -2987,6 +3044,7 @@ internal sealed class DefaultAuthPageRenderer : IAuthPageRenderer
     /// <param name="mail">What the mail of the form carries: the button of the form names it.</param>
     /// <param name="withRevealButton">Whether the form gets the button that reveals it.</param>
     /// <param name="isSignIn">Whether the transaction is a sign-in: the button that reveals the form names the act.</param>
+    /// <param name="emailValue">The address the field of the form is filled with; null — the field is empty.</param>
     private void AppendEmailPanel(
         StringBuilder sb,
         CorePageTexts texts,
@@ -2995,7 +3053,8 @@ internal sealed class DefaultAuthPageRenderer : IAuthPageRenderer
         string lang,
         EmailPullForm.Mail mail,
         bool withRevealButton,
-        bool isSignIn)
+        bool isSignIn,
+        string? emailValue)
     {
         // The method renders the email-address entry form with a "Get link" button.
         // INVARIANT: exactly one email panel per page — the ids match AppendEmailPushPanel
@@ -3035,7 +3094,7 @@ internal sealed class DefaultAuthPageRenderer : IAuthPageRenderer
                             id="veriqa-email-input"
                             type="email"
                             name="{{EmailFieldName}}"
-                            autocomplete="email"
+                            autocomplete="email"{{EmailValueAttribute(emailValue)}}
                             placeholder="{{HtmlEncode(placeholder)}}"
                             aria-label="{{HtmlEncode(inputLabel)}}"
                             required
@@ -3099,6 +3158,7 @@ internal sealed class DefaultAuthPageRenderer : IAuthPageRenderer
             emailMail is EmailPullForm.Mail.Link ? AuthPageStrings.EmailSendError : AuthPageStrings.EmailSendMailError,
             lang);
         var msgEmailSendAgain = LocalizeOwn(texts, AuthPageStrings.EmailSendAgain, lang);
+        var msgEmailSendAgainIn = LocalizeOwn(texts, AuthPageStrings.EmailSendAgainIn, lang);
         var msgEmailOpened = LocalizeOwn(
             texts, IsSignIn(context) ? AuthPageStrings.EmailLinkOpened : AuthPageStrings.EmailLinkOpenedConfirmation, lang);
         var msgEmailReturnWait = LocalizeOwn(texts, AuthPageStrings.EmailReturnWait, lang);
@@ -3214,6 +3274,9 @@ internal sealed class DefaultAuthPageRenderer : IAuthPageRenderer
                     AddressSlot: EmailCodeAddressSlot,
                     CheckError: LocalizeOwn(texts, AuthPageStrings.EmailCodeCheckError, lang),
                     Length: ClaimEmailCode.Length),
+            EmailAutoSubmit = AutoSubmitsEmail(context)
+                ? new AuthPageScriptEmailAutoSubmit(StorageKey: EmailAutoSubmitStorageKey)
+                : null,
             PageStateAttribute = PageStateAttributeName,
             ExpiredPageState = ExpiredPageStateValue,
             FailedPageState = FailedPageStateValue,
@@ -3221,6 +3284,15 @@ internal sealed class DefaultAuthPageRenderer : IAuthPageRenderer
             ChannelsElementId = ChannelsElementId,
             PanelElementIdPrefix = PanelElementIdPrefix,
             RememberChannel = RememberChannelOf(context, lang),
+            // The scanner page leaves no record: it follows a transaction begun on another device, and the
+            // page of the channel opened from it ends on its own outcome.
+            ChannelDeparture = context.IsScannerPage
+                ? null
+                : new AuthPageScriptChannelDeparture(
+                    StorageKey: AuthPageConstants.ChannelDepartureStorageKey,
+                    LinkSelector: SameTabChannelButtonSelector,
+                    NewTabTarget: NewTabTarget,
+                    NewTabRel: NewTabRel),
             AnyChannelTab = HasAnyChannelState(context)
                 ? new AuthPageScriptAnyChannelTab(
                     TabElementId: AnyChannelTabElementId,
@@ -3262,6 +3334,11 @@ internal sealed class DefaultAuthPageRenderer : IAuthPageRenderer
                 ? LocalizeOwn(texts, AuthPageStrings.ReturnToSignInWindow, lang)
                 : string.Empty,
             AnswerInLinkBrowserText = msgEmailOpened,
+            // Only a page that leaves for its callback is kept from it by the tab of a letter going on with the
+            // sign-in (SPEC-007 UI-136).
+            ContinuedInLinkTabText = context.NavigatesAway
+                ? LocalizeOwn(texts, AuthPageStrings.ContinuedInLinkTab, lang)
+                : string.Empty,
             HopQrReissue = HopQrReissueOf(context),
             ChannelLaunch = SendsChannelLaunchedSignal(context)
                 ? new AuthPageScriptChannelLaunch(
@@ -3328,6 +3405,7 @@ internal sealed class DefaultAuthPageRenderer : IAuthPageRenderer
                 EmailSent: msgEmailSent,
                 EmailError: msgEmailError,
                 EmailSendAgain: msgEmailSendAgain,
+                EmailSendAgainIn: msgEmailSendAgainIn,
                 HopReopened: msgHopReopened),
             Hub = new AuthPageScriptHub(
                 Path: SignalRConstants.AuthHubPath,
@@ -4253,20 +4331,26 @@ internal sealed class DefaultAuthPageRenderer : IAuthPageRenderer
     }
 
     /// <summary>
-    /// The attributes that say in which tab the button of a channel opens it. The scanner page of the
-    /// unified hop QR code opens a channel whose chat is a page of the core in its own tab: that page shows
-    /// the outcome itself, and a tab a link opened is one a browser refuses to close by script, so a new
-    /// tab would leave the phone with two (SPEC-025 HOP-186). Every other page and every other channel keep
-    /// the new tab: leaving the sign-in window or the entry page of a confirmation in the same tab ends the
-    /// live transaction on it, and under a messenger or a mail client the scanner page stays to show the
-    /// outcome.
+    /// The attributes that say in which tab the button of a channel opens it. A channel whose chat is a page
+    /// of the core (<see cref="ChannelDisplayInfo.ChatIsCorePage"/>) opens in the tab of the page, on every
+    /// page: that page shows the outcome itself, and an installed web application has no second tab to open
+    /// it in. From the sign-in window and the entry page of a confirmation the page of the channel carries
+    /// the transaction on in this tab, to where the page would have gone or back to it, by the record the
+    /// page leaves in the tab (<see cref="AuthPageScriptChannelDeparture"/>). That record lives in a storage
+    /// kept per origin, which the server cannot compare with the origin the browser sees the page at behind
+    /// a proxy or a tunnel; so on these two pages the script itself opens in a new tab a channel served from
+    /// another origin than the page. On the scanner page of the unified hop QR code a new tab would besides
+    /// leave the phone with two, a tab a link opened being one a browser refuses to close by script
+    /// (SPEC-025 HOP-186). Every other channel keeps the new tab: its chat
+    /// lives in another application or on another site, which cannot bring the browser back, and the page
+    /// that opened it stays under it to follow the transaction. A sign-in and a confirmation are given the
+    /// same.
     /// </summary>
     /// <param name="channel">The channel of the button.</param>
-    /// <param name="context">Page rendering context.</param>
     /// <returns>The attributes, each preceded by a space.</returns>
-    private static string ChannelLinkTargetAttributes(ChannelDisplayInfo channel, AuthPageRenderContext context)
+    private static string ChannelLinkTargetAttributes(ChannelDisplayInfo channel)
     {
-        return context.IsScannerPage && channel.ChatIsCorePage ? SameTabLinkAttributes : NewTabLinkAttributes;
+        return channel.ChatIsCorePage ? SameTabLinkAttributes : NewTabLinkAttributes;
     }
 
     /// <summary>
@@ -4283,9 +4367,12 @@ internal sealed class DefaultAuthPageRenderer : IAuthPageRenderer
     /// <summary>
     /// What the page script remembers of the channel the user went through, and when
     /// (<see cref="AuthPageScriptRememberChannel"/>). The window and the entry page of a confirmation remember a
-    /// channel once it has shown it works; the scanner page, which hears no answer meant for it, on a tap on a
-    /// link into the channel. A sign-in and a confirmation are given the same, the label included; the checkbox
-    /// differs by the words that name the action alone.
+    /// channel once it has shown it works, and a channel whose chat is a page of the core
+    /// (<see cref="SameTabChannelButtonSelector"/>) on a tap on its link: no bot of it answers, and the link takes
+    /// the page away in its own tab or, for another origin, is given a new tab by the page script. The scanner
+    /// page, which hears no answer meant for it, remembers on a tap on any link into the
+    /// channel. A sign-in and a confirmation are given the same, the label included; the checkbox differs by
+    /// the words that name the action alone.
     /// </summary>
     /// <param name="context">Page rendering context.</param>
     /// <param name="lang">Content language of the page.</param>
@@ -4302,7 +4389,7 @@ internal sealed class DefaultAuthPageRenderer : IAuthPageRenderer
         return new AuthPageScriptRememberChannel(
             ChannelTypes: [.. context.Channels.Select(channel => channel.ChannelType)],
             AnswerStatusCodes: context.IsScannerPage ? [] : WorkingChannelStatusCodes,
-            TapSelector: context.IsScannerPage ? ChannelButtonSelector : null,
+            TapSelector: context.IsScannerPage ? ChannelButtonSelector : SameTabChannelButtonSelector,
             Hint: context.RememberChannelHint
                 ? new AuthPageScriptLastChannelHint(
                     Cookie: RememberedChannelCookies.LastChannel,
@@ -4478,6 +4565,28 @@ internal sealed class DefaultAuthPageRenderer : IAuthPageRenderer
     {
         return System.Net.WebUtility.HtmlEncode(value);
     }
+
+    /// <summary>
+    /// The <c>value</c> attribute of the address field of the Email form, with its leading space: the address
+    /// the <c>login_hint</c> of the transaction names (<see cref="AuthPageRenderContext.EmailLoginHint"/>).
+    /// </summary>
+    /// <param name="address">The address; null — the field stays empty.</param>
+    /// <returns>The attribute, or an empty string.</returns>
+    private static string EmailValueAttribute(string? address) =>
+        address is null ? string.Empty : $" value=\"{HtmlEncode(address)}\"";
+
+    /// <summary>
+    /// Whether the page sends its Email form by itself as it loads: the <c>login_hint</c> was
+    /// stated by an authenticated client and is an address of Email, Email is the only channel the page offers,
+    /// and its address form is available. A hint the browser carried, or a choice of channels — the person may
+    /// mean another one — only fills the field. The form goes through the start a press of its button goes
+    /// through, with every limit of it; the script sends it once per page address.
+    /// </summary>
+    /// <param name="context">Page rendering context.</param>
+    /// <returns>true — the script sends the form.</returns>
+    private static bool AutoSubmitsEmail(AuthPageRenderContext context) =>
+        context is { LoginHintTrusted: true, EmailLoginHint: not null, IsScannerPage: false, Channels.Count: 1 }
+        && context.Channels[0] is { ChannelType: ChannelTypes.Email, EmailPullAvailable: true };
 
     /// <summary>
     /// The three wordings of the lead instruction, by what the page displays (SPEC-007 UI-020).

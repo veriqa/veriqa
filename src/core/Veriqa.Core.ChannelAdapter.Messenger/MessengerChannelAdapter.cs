@@ -918,7 +918,7 @@ internal sealed class MessengerChannelAdapter : IChannelAdapter
             ChannelType = ChannelTypes.Messenger,
             IsBot = false,
             ChannelUserId = userId,
-            DisplayName = fullName.Length > 0 ? fullName : userId,
+            DisplayName = fullName.Length > 0 ? fullName : null,
             FirstName = firstName,
             LastName = lastName,
             AvatarUrl = TrimOrNull(profile?.ProfilePic),

@@ -249,7 +249,7 @@ return HostBootstrap.Run("Veriqa Auth Server terminated with a critical error", 
     ConfigureSignalRBackplane(builder);
 
     // DataProtection — persisting keys in Redis or on disk
-    ConfigureDataProtection(builder);
+    ConfigureDataProtection(builder, transactionStore);
 
     // Health checks for infrastructure dependencies
     ConfigureHealthChecks(builder, transactionStore, auditStore, channelStores);
@@ -388,9 +388,9 @@ static void ConfigureSignalRBackplane(WebApplicationBuilder builder)
 /// home directory of the app user inside the container, lost when the container is recreated.
 /// A certificate (Veriqa:DataProtection:Certificate*) encrypts the new keys; it and the previous certificate
 /// (Veriqa:DataProtection:PreviousCertificate*) decrypt the stored ones. Neither set — the keys are stored
-/// unencrypted.
+/// unencrypted, and when they are kept in the Redis of the transaction store a startup warning says so.
 /// </summary>
-static void ConfigureDataProtection(WebApplicationBuilder builder)
+static void ConfigureDataProtection(WebApplicationBuilder builder, TransactionStoreSelection? transactionStore)
 {
     var dpBuilder = builder.Services
         .AddDataProtection()
@@ -443,6 +443,18 @@ static void ConfigureDataProtection(WebApplicationBuilder builder)
     if (previousCertificate is not null)
     {
         dpBuilder.UnprotectKeysWithAnyCertificate(previousCertificate);
+    }
+
+    // Unencrypted keys in the Redis of the transactions sit beside the values they protect (SPEC-046 R16). The
+    // same Redis is a server both connection strings name; the warning does not depend on the encryption setting.
+    if (certificate is null
+        && !string.IsNullOrWhiteSpace(redisConnectionString)
+        && transactionStore is { Provider.IsRedis: true }
+        && DataProtectionKeyRingStartupWarning.ShareServer(redisConnectionString, transactionStore.ConnectionString))
+    {
+        builder.Services.AddHostedService(serviceProvider => new DataProtectionKeyRingStartupWarning(
+            serviceProvider.GetRequiredService<ILogger<DataProtectionKeyRingStartupWarning>>(),
+            InfrastructureConfigConstants.DataProtectionRedisConnectionStringKey));
     }
 }
 

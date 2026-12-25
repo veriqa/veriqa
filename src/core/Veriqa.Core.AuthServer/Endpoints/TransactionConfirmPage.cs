@@ -22,7 +22,7 @@ internal static class TransactionConfirmPage
 {
     /// <summary>
     /// Title Natural Key of the pages of a confirmation — the question page names its confirmation with it
-    /// (<see cref="WebConfirmPage.ForConfirmation"/>), and the receipt probes its language on it. Neutral to
+    /// (<see cref="WebConfirmPage.ForQuestionPage"/>), and the receipt probes its language on it. Neutral to
     /// the type of the transaction and carrying no sign-in semantics: what exactly is being confirmed is
     /// said by the question below it, and that text belongs to the calling party rather than to this page.
     /// </summary>

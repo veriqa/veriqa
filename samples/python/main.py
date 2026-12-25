@@ -36,9 +36,10 @@ async def login(request: Request):
 
 # region:snippet-routing
 # The login scenario: after signing in via a trusted channel, "Hello, {name}!" is shown.
-# The name comes from the claims issued by the external Veriqa issuer.
+# The name comes from the claims issued by the external Veriqa issuer; it is absent when the
+# channel gave none.
 @app.get("/")
 async def home(request: Request):
-    user = request.session.get("user")
-    return f"Hello, {user['name']}!" if user else "Hello!"
+    name = request.session.get("user", {}).get("name")
+    return f"Hello, {name}!" if name else "Hello!"
 # endregion:snippet-routing

@@ -37,6 +37,29 @@ public static class AuthPageConstants
     public const string TransactionUiLocaleItemKey = "Veriqa.AuthPage.TransactionUiLocale";
 
     /// <summary>
+    /// HttpContext.Items key carrying the tenant of the transaction whose sign-in is being completed, for
+    /// the same page of THIS request as <see cref="TransactionUiLocaleItemKey"/>: the <c>form_post</c>
+    /// auto-posting page brands itself by the tenant level and is not handed the transaction. The
+    /// authorization endpoint sets the key on every response that issues a code, and its value is null
+    /// when the transaction belongs to the single default tenant: a set key with a null value is that
+    /// tenant, not an absent one. Responses that never had a transaction — errors applied to the
+    /// <c>redirect_uri</c> — leave the key unset, and the reader resolves the tenant from the client.
+    /// </summary>
+    public const string TransactionTenantItemKey = "Veriqa.AuthPage.TransactionTenant";
+
+    /// <summary>
+    /// Key of the record a page of the core leaves in the session storage of its tab when it takes that tab
+    /// into a channel whose chat is a page of the core: the sign-in window and the entry page of a
+    /// confirmation on a tap of the channel button, and the page of the direct way into the channel
+    /// (<see cref="OidcConstants.DirectChannelParameterName"/>) as it loads. The record is a JSON object of
+    /// three strings — <c>tx</c>, <c>continue</c> and <c>return</c>; the page of the direct way adds
+    /// <c>cancel</c>, the cancel of the transaction a refusal of the provider takes. The script of the page
+    /// of a web provider channel reads it under the same key; that assembly does not reference this one, so
+    /// the value is spelled on both sides and the two are renamed together.
+    /// </summary>
+    internal const string ChannelDepartureStorageKey = "veriqa.channel-departure";
+
+    /// <summary>
     /// MIME type of the HTML content.
     /// </summary>
     public const string HtmlContentType = "text/html";

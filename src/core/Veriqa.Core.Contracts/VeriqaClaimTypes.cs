@@ -178,17 +178,18 @@ public static class VeriqaClaimTypes
     public static readonly IReadOnlySet<string> MandatoryClaims = new[]
     {
         ChannelType,
-        ChannelUserId,
-        Name
+        ChannelUserId
     }.ToFrozenSet(NameComparer);
 
     /// <summary>
     /// Group 2 — claims reserved for the core: it derives them from typed snapshot fields, so an
     /// adapter that has the value states it in the field rather than in a free-form claim, or states them
-    /// itself (<see cref="UpdatedAt"/>). Never accepted from an adapter's free-form claims.
+    /// itself (<see cref="UpdatedAt"/>). A claim whose field the channel left unset, <see cref="Name"/>
+    /// among them, is not issued from the snapshot. Never accepted from an adapter's free-form claims.
     /// </summary>
     public static readonly IReadOnlySet<string> CoreReservedClaims = new[]
     {
+        Name,
         GivenName,
         FamilyName,
         PreferredUsername,

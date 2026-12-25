@@ -128,12 +128,20 @@ internal sealed record ClaimCompletionPageScriptSimpleFields(
 /// input, and in the address input of the way without verification, which has no button of its own.</param>
 /// <param name="HubSilenceMs">How long the connection to the hub may stay not alive before "Check
 /// confirmation" is shown, in milliseconds.</param>
+/// <param name="ResendLinkId">Element id of the text link "Send again".</param>
+/// <param name="ResendWaitMs">What was left of the interval between two mails when the page was rendered, in
+/// milliseconds: the link is held disabled that long and names the wait; zero — the link is not held.</param>
+/// <param name="ResendWaitText">Text of the held link, with the <c>{0}</c> slot of the wait; null — the link is
+/// not held.</param>
 internal sealed record ClaimCompletionPageScriptEmailBlock(
     string CheckButtonId,
     string AddressInputId,
     string AddressActionButtonId,
     string ContinueButtonId,
-    int HubSilenceMs);
+    int HubSilenceMs,
+    string ResendLinkId,
+    int ResendWaitMs,
+    string? ResendWaitText);
 
 /// <summary>
 /// A button of the page the script presses when the hub announces one channel status

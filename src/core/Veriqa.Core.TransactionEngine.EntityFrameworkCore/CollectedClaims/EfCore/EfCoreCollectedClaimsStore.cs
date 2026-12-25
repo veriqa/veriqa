@@ -16,7 +16,7 @@ namespace Veriqa.Core.TransactionEngine.CollectedClaims.EfCore;
 /// Moments are written and compared in UTC: a relational provider may refuse a non-zero offset (Npgsql does
 /// for <c>timestamptz</c>), and the contract speaks of UTC moments anyway.
 /// </remarks>
-internal sealed class EfCoreCollectedClaimsStore : ICollectedClaimsStore
+internal sealed class EfCoreCollectedClaimsStore : ICollectedClaimsStore, ICollectedClaimsRecordTransfer
 {
     /// <summary>
     /// Attempts of a read-then-write operation. The second one covers a concurrent writer that created or
@@ -282,6 +282,198 @@ internal sealed class EfCoreCollectedClaimsStore : ICollectedClaimsStore
             .Take(limit)
             .Select(key => key.Subject)
             .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public bool SupportsSubjectListing => true;
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<string>> ListSubjectsAsync(
+        string? tenantId,
+        string? after,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        // Paging by the key itself: the order and the comparison are both the database's, under one collation,
+        // so a page goes on right after the key the previous one ended with, whatever was deleted in between.
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
+
+        var segment = TenantKey.Segment(tenantId);
+
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+
+        var keys = context.CollectedClaimSubjects.Where(key => key.TenantSegment == segment);
+
+        if (after is not null)
+        {
+            keys = keys.Where(key => string.Compare(key.Subject, after) > 0);
+        }
+
+        return await keys
+            .OrderBy(key => key.Subject)
+            .Take(limit)
+            .Select(key => key.Subject)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> TransferAsync(
+        string? tenantId,
+        string fromSubject,
+        string toSubject,
+        Func<string, string> protectValue,
+        CancellationToken cancellationToken)
+    {
+        // The merge and the deletion of the source key are saved together. A source key deleted by another
+        // writer after the read fails the save (no row to delete) and so does a target key created meanwhile
+        // (the unique index): the retry reads both again and finds the source gone or merges into the target.
+        ArgumentException.ThrowIfNullOrEmpty(fromSubject);
+        ArgumentException.ThrowIfNullOrEmpty(toSubject);
+        ArgumentNullException.ThrowIfNull(protectValue);
+
+        var segment = TenantKey.Segment(tenantId);
+        var transferred = false;
+
+        await WriteWithRetryAsync(
+            async (context, token) =>
+            {
+                transferred = false;
+
+                var source = await FindKeyWithContentAsync(context, segment, fromSubject, token);
+
+                if (source is null)
+                {
+                    return;
+                }
+
+                var target = await FindKeyWithContentAsync(context, segment, toSubject, token);
+                var targetIsNew = target is null;
+
+                if (target is null)
+                {
+                    target = new CollectedClaimsSubjectEntity
+                    {
+                        TenantSegment = segment,
+                        Subject = toSubject,
+                        LastSignInAt = source.LastSignInAt
+                    };
+                    context.CollectedClaimSubjects.Add(target);
+                }
+                else if (source.LastSignInAt > target.LastSignInAt)
+                {
+                    target.LastSignInAt = source.LastSignInAt;
+                }
+
+                MergeClaims(source, target, protectValue);
+                await MergeIssuedSubjectsAsync(context, source, target, targetIsNew, token);
+
+                // The records and the issued subjects of the source go with it: they are tracked, and the
+                // relationship deletes them in cascade.
+                context.CollectedClaimSubjects.Remove(source);
+
+                transferred = true;
+            },
+            cancellationToken);
+
+        return transferred;
+    }
+
+    /// <summary>
+    /// Reads a key with its records and issued subjects in one query, so both come from the same moment; the key
+    /// is matched by the database.
+    /// </summary>
+    /// <param name="context">Context of the operation.</param>
+    /// <param name="segment">Tenant segment of the key.</param>
+    /// <param name="subject">The key.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The tracked key; null — there is none.</returns>
+    private static Task<CollectedClaimsSubjectEntity?> FindKeyWithContentAsync(
+        CollectedClaimsDbContext context,
+        string segment,
+        string subject,
+        CancellationToken cancellationToken) =>
+        context.CollectedClaimSubjects
+            .Include(stored => stored.Claims)
+            .Include(stored => stored.IssuedSubjects)
+            .AsSingleQuery()
+            .SingleOrDefaultAsync(
+                stored => stored.TenantSegment == segment && stored.Subject == subject,
+                cancellationToken);
+
+    /// <summary>
+    /// Merges the records of the source key into the target key (SPEC-046 E40): per claim the later record
+    /// stays, the target's on a tie. A record taken from the source gets its non-empty value protected.
+    /// </summary>
+    /// <param name="source">Key the records are moved from.</param>
+    /// <param name="target">Key the records are moved under.</param>
+    /// <param name="protectValue">Protection of a value taken from the source.</param>
+    private static void MergeClaims(
+        CollectedClaimsSubjectEntity source,
+        CollectedClaimsSubjectEntity target,
+        Func<string, string> protectValue)
+    {
+        foreach (var record in source.Claims)
+        {
+            // Claim names are matched as SaveAsync matches them: ignoring case.
+            var stored = target.Claims.FirstOrDefault(
+                claim => string.Equals(claim.Claim, record.Claim, StringComparison.OrdinalIgnoreCase));
+
+            if (stored is not null && stored.RecordedAt >= record.RecordedAt)
+            {
+                continue;
+            }
+
+            if (stored is null)
+            {
+                stored = new CollectedClaimEntity { Claim = record.Claim };
+                target.Claims.Add(stored);
+            }
+
+            stored.Value = string.IsNullOrEmpty(record.Value) ? record.Value : protectValue(record.Value);
+            stored.Verified = record.Verified;
+            stored.Method = record.Method;
+            stored.RecordedAt = record.RecordedAt;
+        }
+    }
+
+    /// <summary>
+    /// Adds to the target key the issued subjects of the source key it does not have yet.
+    /// </summary>
+    /// <param name="context">Context of the operation.</param>
+    /// <param name="source">Key the issued subjects are moved from.</param>
+    /// <param name="target">Key the issued subjects are moved under.</param>
+    /// <param name="targetIsNew">The target key is created by this transfer and has no issued subjects yet.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Task representing the completion of the operation.</returns>
+    private static async Task MergeIssuedSubjectsAsync(
+        CollectedClaimsDbContext context,
+        CollectedClaimsSubjectEntity source,
+        CollectedClaimsSubjectEntity target,
+        bool targetIsNew,
+        CancellationToken cancellationToken)
+    {
+        foreach (var entry in source.IssuedSubjects)
+        {
+            // Whether the target already has the entry is decided by the database, as SaveIssuedSubjectAsync
+            // decides it: by the same comparison as the unique index on (key, application, issued subject),
+            // whatever collation the provider gives the columns. The entries of the source are distinct under
+            // that index already, so the ones added here do not collide with each other.
+            var known = !targetIsNew
+                && await context.CollectedClaimIssuedSubjects.AnyAsync(
+                    stored => stored.SubjectId == target.Id
+                        && stored.ApplicationId == entry.ApplicationId
+                        && stored.IssuedSubject == entry.IssuedSubject,
+                    cancellationToken);
+
+            if (!known)
+            {
+                target.IssuedSubjects.Add(new CollectedClaimsIssuedSubjectEntity
+                {
+                    ApplicationId = entry.ApplicationId,
+                    IssuedSubject = entry.IssuedSubject
+                });
+            }
+        }
     }
 
     /// <summary>

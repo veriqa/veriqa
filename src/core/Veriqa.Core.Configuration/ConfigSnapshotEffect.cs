@@ -24,10 +24,13 @@ namespace Veriqa.Core.Configuration;
 /// </description></item>
 /// </list>
 /// <para>
-/// Both answers are published by the report and only read by the resolution. The coverage is fixed
+/// Both answers are published by the report and read by the resolution. The discarded records are read
+/// by one more consumer: a record of the APPLICATION level is the entry of an OIDC client, and the auth
+/// server asks <see cref="IsRecordDiscarded"/> whether that entry was thrown out — such a client is
+/// unavailable, its requests refused as those of an unknown client (SPEC-002 §8.3). The coverage is fixed
 /// when the container is built and is published once; the discarded records are republished by every
 /// walk, as a whole set, so a snapshot that fixed a value takes its record back into the effective
-/// configuration without anything having to remove an entry.
+/// configuration — and its client back into service — without anything having to remove an entry.
 /// </para>
 /// </summary>
 internal sealed class ConfigSnapshotEffect

@@ -11,7 +11,8 @@ namespace Veriqa.Core.AuthServer.Configuration.Enums;
 /// sign-in only where the effective confirmation surface is
 /// <see cref="Veriqa.Core.TransactionEngine.Domain.ConfirmationSurface.None"/> (SPEC-012 §4.4.2): on any
 /// other surface the letter only attaches the mailbox, and the sign-in window asks the question and
-/// confirms it.
+/// confirms it. A sign-in continued in the tab of the mail link (SPEC-016 EM-218) shows the form in that
+/// tab under any value: the tab both started and confirmed the sign-in.
 /// </summary>
 public enum ClaimFormSurface
 {

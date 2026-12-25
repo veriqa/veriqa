@@ -14,6 +14,11 @@ public sealed class ConfigResolutionOptions
     /// worse than useless — so its size is bounded explicitly instead. One entry per
     /// (key, level, tenant, level scope); on overflow the oldest entry is evicted and the fact is
     /// logged at Warning.
+    /// <para>
+    /// A key declaring <see cref="ConfigValueRejectionPolicy.RefuseResolution"/> takes an entry even where
+    /// the level states nothing, and after an eviction a failed read of that level refuses the resolution.
+    /// A deployment with many tenants and applications raises the bound accordingly.
+    /// </para>
     /// </summary>
     public int LastGoodCapacity { get; set; } = 1024;
 

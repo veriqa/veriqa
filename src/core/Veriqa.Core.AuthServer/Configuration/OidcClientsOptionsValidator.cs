@@ -11,17 +11,19 @@ namespace Veriqa.Core.AuthServer.Configuration;
 /// watched configuration source.
 /// <para>
 /// The unit of MOST rules is a SINGLE client entry (<see cref="OidcClientValidationRules"/>), not the
-/// whole array. At startup that distinction is invisible: any broken entry fails validation and stops
-/// the process, which is the correct outcome for a deployment error. On a reload the broken entries
-/// have already been dropped by <see cref="OidcClientsOptionsPostConfigure"/>, so what reaches this
-/// validator is the surviving set and the neighbours keep working.
+/// whole array, and a broken entry of the clients section is not this validator's to refuse: at startup and
+/// on every reload alike <see cref="OidcClientsOptionsPostConfigure"/> has already dropped it, its client is
+/// unavailable, and what reaches this validator is the surviving set, so the host starts and the neighbours
+/// keep working. The per-entry rules still run here for what the dropper leaves in place — a set every
+/// entry of which is broken, a client added in code that breaks a rule, and a broken entry whose ClientId
+/// repeats in the set: at startup the host then does not start, and a reload keeps the last valid snapshot.
 /// </para>
 /// <para>
 /// Uniqueness of <see cref="OidcClientOptions.ClientId"/> is the one rule of the SET (SPEC-012
 /// CFG-155). It cannot be a per-entry rule: both duplicates are valid on their own, so the
-/// reload-time dropper has nothing to remove and picking a winner would be the very shadowing the
-/// rule prevents. A reload that introduces a duplicate therefore fails as a whole, and the accessor
-/// keeps serving the last valid snapshot instead of disabling the client.
+/// dropper has nothing to remove and picking a winner would be the very shadowing the
+/// rule prevents. A duplicate therefore fails the set as a whole: at startup the host does not start,
+/// and on a reload the accessor keeps serving the last valid snapshot instead of disabling the client.
 /// </para>
 /// <para>
 /// A reload that still fails here does not stop the process, and no read of the options is left
@@ -76,7 +78,10 @@ public sealed class OidcClientsOptionsValidator : IValidateOptions<OidcClientsOp
 
         for (var i = 0; i < options.Clients.Count; i++)
         {
-            // Normalization was done in OidcClientsOptionsPostConfigure — collections are guaranteed non-null
+            // Normalization was done in OidcClientsOptionsPostConfigure — collections are guaranteed non-null.
+            // An entry breaking a rule is still here only when every entry of the set breaks one, when its
+            // ClientId repeats in the set, or when the clients section does not state it (a client added
+            // in code).
             failures.AddRange(OidcClientValidationRules.Collect(options.Clients[i], i, scopeCatalog));
         }
 

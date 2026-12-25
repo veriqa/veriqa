@@ -98,7 +98,8 @@ public sealed class AuthPageDesignOptions
     /// (<see cref="Resolution.AuthServerConfigKeys.PageFooterHtml"/>): a small set of inline tags, the
     /// attributes <c>href</c>, <c>target</c>, <c>rel</c> and <c>class</c> — no class name of the page's own
     /// namespace (<c>veriqa</c>, <c>veriqa-*</c>) — balanced tags. Every link
-    /// needs <c>target="_blank"</c>, because leaving the page in the same tab ends the live sign-in, and
+    /// needs <c>target="_blank"</c>, because a link of the block is no way into a channel and the page it
+    /// leads to carries no transaction on: followed in the same tab, it would end the live sign-in, and
     /// coming back requests <c>GET /connect/authorize</c> again, which creates a new transaction. The
     /// value is a Natural Key, translated by the host locale files.
     /// </para>

@@ -35,4 +35,11 @@ internal sealed record EmailLetterPage(
     public bool IsConfirmation =>
         Transaction is { } transaction
         && string.Equals(transaction.Type, TransactionTypes.Confirmation, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Whether the letter is of a sign-in started by a device (RFC 8628): it has no sign-in window to send the
+    /// user back to, so its question and the rest of it are on the core page, as those of a confirmation are.
+    /// </summary>
+    [MemberNotNullWhen(true, nameof(Transaction))]
+    public bool IsDeviceSignIn => Transaction is { } transaction && CoreQuestionPage.IsDeviceSignIn(transaction);
 }

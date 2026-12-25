@@ -108,6 +108,12 @@ internal static class ClaimCompletionEmailBlock
     private const string SendAgainText = "Send again";
 
     /// <summary>
+    /// Text "Send again" takes while the interval between two mails runs: the link is unavailable and names
+    /// the wait. <c>{0}</c> — the wait as minutes and seconds, put in by the script of the page.
+    /// </summary>
+    private const string SendAgainInText = "Send again in {0}";
+
+    /// <summary>
     /// Text link under a held address that asks for the email again, the address in the input.
     /// </summary>
     private const string ChangeText = "Change";
@@ -263,6 +269,13 @@ internal static class ClaimCompletionEmailBlock
     public const string WatchConfirmationButtonId = "veriqa-email-watch";
 
     /// <summary>
+    /// Element id of the text link "Send again". While the interval between two mails runs, the script of the
+    /// page keeps it disabled and names the wait (<see cref="ClaimCompletionEmailBlockMarkup.ResendHold"/>); the
+    /// server renders it enabled, so a page without the script still brings the address step back.
+    /// </summary>
+    public const string ResendLinkId = "veriqa-email-resend";
+
+    /// <summary>
     /// Class of the main button.
     /// </summary>
     private const string ButtonClass = ClaimCompletionForm.ButtonClass;
@@ -293,7 +306,8 @@ internal static class ClaimCompletionEmailBlock
         LinkAddressMasked: null,
         LinkLive: false,
         MailBudgetLeft: true,
-        LastAddress: null);
+        LastAddress: null,
+        ResendWait: TimeSpan.Zero);
 
     /// <summary>
     /// Renders the fragment of the block.
@@ -336,7 +350,8 @@ internal static class ClaimCompletionEmailBlock
                 + "</section>",
                 ContinueHtml: null,
                 HasAddressInput: false,
-                ConfirmationButtonId: null);
+                ConfirmationButtonId: null,
+                ResendHold: null);
         }
 
         var step = new StepMarkup(string.Empty);
@@ -401,7 +416,8 @@ internal static class ClaimCompletionEmailBlock
             html.ToString(),
             ownContinue,
             step.HasAddressInput,
-            confirmationButtonId);
+            confirmationButtonId,
+            step.ResendHold);
     }
 
     /// <summary>
@@ -543,18 +559,29 @@ internal static class ClaimCompletionEmailBlock
                 .Append(CheckConfirmationButton(actions, localizer, language));
         }
 
-        // "Send again" only brings the address step back, so it sends nothing and is not disabled while the
-        // minimal interval between mails runs: the button of the address step sends, and a mail asked for
-        // too soon is refused by the server with the error of the block.
+        // "Send again" only brings the address step back, whose button sends. While the interval between two
+        // mails runs, the script of the page holds the link and names the wait, so the link never leads to a
+        // button whose mail the server would refuse as too soon. Without the script the link stays enabled,
+        // and a mail asked for too soon is refused with the error of the block.
+        ClaimCompletionEmailResendHold? resendHold = null;
+
         if (state.MailBudgetLeft)
         {
             html.Append(actions.TextLink(
                 ClaimCompletionFormFields.EmailOperation,
                 ClaimCompletionFormFields.EmailOperations.Address,
-                localizer.ResolveOrBaseText(SendAgainText, language)));
+                localizer.ResolveOrBaseText(SendAgainText, language),
+                linkId: ResendLinkId));
+
+            if (state.ResendWait > TimeSpan.Zero)
+            {
+                resendHold = new ClaimCompletionEmailResendHold(
+                    (int)Math.Ceiling(state.ResendWait.TotalMilliseconds),
+                    localizer.ResolveOrBaseText(SendAgainInText, language));
+            }
         }
 
-        return new StepMarkup(html.ToString(), HasCheckConfirmation: linkLive);
+        return new StepMarkup(html.ToString(), HasCheckConfirmation: linkLive, ResendHold: resendHold);
     }
 
     /// <summary>
@@ -822,10 +849,12 @@ internal static class ClaimCompletionEmailBlock
     /// (<see cref="AddressInputId"/>).</param>
     /// <param name="HasCheckConfirmation">Whether the step shows "Check status"
     /// (<see cref="CheckConfirmationButtonId"/>) — the mail is confirmed elsewhere.</param>
+    /// <param name="ResendHold">The wait "Send again" of the step is held for; null — none.</param>
     private readonly record struct StepMarkup(
         string Html,
         bool HasAddressInput = false,
-        bool HasCheckConfirmation = false);
+        bool HasCheckConfirmation = false,
+        ClaimCompletionEmailResendHold? ResendHold = null);
 
     /// <summary>
     /// Builds the actions of the block: buttons of the form of the page that send it — the right fields it
@@ -870,9 +899,10 @@ internal static class ClaimCompletionEmailBlock
         /// <param name="value">Value of that field.</param>
         /// <param name="text">Localized text of the link.</param>
         /// <param name="linkClass">Classes of the link.</param>
+        /// <param name="linkId">Element id of the link; null — the link has none.</param>
         /// <returns>Markup of the link.</returns>
-        public string TextLink(string name, string value, string text, string linkClass = TextLinkClass) =>
-            Submit(name, value, text, linkClass, buttonId: null, hidden: false);
+        public string TextLink(string name, string value, string text, string linkClass = TextLinkClass, string? linkId = null) =>
+            Submit(name, value, text, linkClass, linkId, hidden: false);
 
         /// <summary>
         /// A submit button of the form of the page that sends it to the action path of the block, posting one
@@ -914,8 +944,20 @@ internal static class ClaimCompletionEmailBlock
 /// (<see cref="ClaimCompletionEmailBlock.CheckConfirmationButtonId"/>) or, on a step without it while a link is
 /// live, the hidden one (<see cref="ClaimCompletionEmailBlock.WatchConfirmationButtonId"/>); null — the block
 /// waits for no confirmation made elsewhere.</param>
+/// <param name="ResendHold">The wait the script of the page holds "Send again"
+/// (<see cref="ClaimCompletionEmailBlock.ResendLinkId"/>) for; null — the block shows no such link, or nothing
+/// is left of the interval between two mails.</param>
 internal sealed record ClaimCompletionEmailBlockMarkup(
     string Html,
     string? ContinueHtml,
     bool HasAddressInput,
-    string? ConfirmationButtonId);
+    string? ConfirmationButtonId,
+    ClaimCompletionEmailResendHold? ResendHold);
+
+/// <summary>
+/// The wait "Send again" of the email block is held for: what is left of the interval between two mails of
+/// the transaction when the page was rendered.
+/// </summary>
+/// <param name="WaitMs">What is left of the interval, in milliseconds.</param>
+/// <param name="WaitText">Localized text of the held link; carries the <c>{0}</c> slot of the wait.</param>
+internal sealed record ClaimCompletionEmailResendHold(int WaitMs, string WaitText);

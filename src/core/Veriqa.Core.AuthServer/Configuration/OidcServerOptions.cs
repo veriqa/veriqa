@@ -21,6 +21,19 @@ public sealed class OidcServerOptions
     public string? Issuer { get; set; }
 
     /// <summary>
+    /// Networks, in CIDR notation (<c>172.30.0.0/24</c>, <c>fd00::/8</c>), whose connections may call over
+    /// plain HTTP the server-to-server OIDC endpoints — token, userinfo, introspection, revocation, pushed
+    /// authorization, the key set and discovery — and the server APIs of the core — confirmation creation,
+    /// the transaction result, link handle redemption and the deletion of collected claims
+    /// (SPEC-002 §12.1). The browser endpoints keep requiring HTTPS from every address. The address
+    /// compared is the connection address as the forwarded-headers middleware leaves it (SPEC-002 §12.5).
+    /// A non-empty list requires an absolute <c>https</c> <see cref="Issuer"/>: discovery then states
+    /// <c>issuer</c> and <c>authorization_endpoint</c> from it, and the server-to-server addresses from the
+    /// address of the request. Default: empty — the OIDC endpoints and the server APIs only over HTTPS.
+    /// </summary>
+    public IReadOnlyList<string> TrustedBackchannelNetworks { get; set; } = [];
+
+    /// <summary>
     /// Access token lifetime in seconds. Default: 3600 (1 hour).
     /// </summary>
     public int AccessTokenLifetimeSeconds { get; set; } = 3600;
@@ -47,6 +60,16 @@ public sealed class OidcServerOptions
     /// Default: true.
     /// </summary>
     public bool EnableRevocation { get; set; } = true;
+
+    /// <summary>
+    /// Whether the pushed authorization request endpoint (RFC 9126, /connect/par) is enabled and announced by
+    /// discovery. Default: false. Enabling it also grants every client of the
+    /// <c>Veriqa:OpenIddict:Clients</c> section the permission to call it: the OpenID Connect handler of
+    /// ASP.NET Core switches to pushed authorization by itself as soon as discovery announces the endpoint,
+    /// and a client without the permission would be refused. Pushed authorization stays optional — a plain
+    /// authorization request keeps being accepted.
+    /// </summary>
+    public bool EnablePushedAuthorization { get; set; }
 
     /// <summary>
     /// Period, in seconds, of the background pass that prunes the OpenIddict token and authorization

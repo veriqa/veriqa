@@ -28,7 +28,8 @@ internal static class ClaimCompletionAccountIdentifier
     /// <item><description>the email address as it is — the name the Email adapter puts into the username
     /// (the display name of the sender or the local part) is no identifier;</description></item>
     /// <item><description>the username, prefixed with <c>@</c> (a leading <c>@</c> of the value is not
-    /// doubled);</description></item>
+    /// doubled); a username shaped as an address (a Microsoft Entra UPN) is shown as it is, like an email
+    /// address;</description></item>
     /// <item><description>the phone number, masked by the one mask of a channel account
     /// (<see cref="ChannelIdentityMask.MaskPhoneNumber"/>): the last four digits stay visible.</description></item>
     /// </list>
@@ -49,9 +50,26 @@ internal static class ClaimCompletionAccountIdentifier
         var username = snapshot.Username?.TrimStart(UsernamePrefix);
         if (!string.IsNullOrWhiteSpace(username))
         {
-            return UsernamePrefix + username;
+            return username.Contains(UsernamePrefix, StringComparison.Ordinal) ? username : UsernamePrefix + username;
         }
 
         return ChannelIdentityMask.MaskPhoneNumber(snapshot.PhoneNumber);
+    }
+
+    /// <summary>
+    /// Whether the display name says the same as the identifier of the account. The leading <c>@</c> is
+    /// not compared: <see cref="Resolve"/> adds it to a username, and an adapter states the username as a
+    /// name without it.
+    /// </summary>
+    /// <param name="displayName">Display name of the snapshot.</param>
+    /// <param name="identifier">Identifier <see cref="Resolve"/> answered with; null — the account has none.</param>
+    /// <returns>true — showing both would show one value twice.</returns>
+    public static bool IsRepeatedBy(string displayName, string? identifier)
+    {
+        ArgumentNullException.ThrowIfNull(displayName);
+
+        return identifier is not null
+            && displayName.AsSpan().TrimStart(UsernamePrefix)
+                .Equals(identifier.AsSpan().TrimStart(UsernamePrefix), StringComparison.OrdinalIgnoreCase);
     }
 }

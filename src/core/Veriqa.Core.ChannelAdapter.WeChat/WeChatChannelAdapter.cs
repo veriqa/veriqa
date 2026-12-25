@@ -616,8 +616,8 @@ internal sealed class WeChatChannelAdapter : IChannelAdapter
 
     /// <summary>
     /// Builds the identity snapshot of a WeChat user. The platform hands an Official Account
-    /// nothing of the user but the OpenID — neither a name nor an avatar — so the OpenID is the
-    /// display name as well.
+    /// nothing of the user but the OpenID — neither a name nor an avatar — so the snapshot
+    /// states neither.
     /// </summary>
     /// <param name="openId">OpenID of the user, scoped to the account.</param>
     /// <returns>Channel identity snapshot.</returns>
@@ -630,7 +630,6 @@ internal sealed class WeChatChannelAdapter : IChannelAdapter
         ChannelType = ChannelTypes.WeChat,
         IsBot = false,
         ChannelUserId = openId,
-        DisplayName = openId,
         CapturedAt = _timeProvider.GetUtcNow(),
         AdapterVersion = WeChatAdapterConstants.AdapterVersion
     };

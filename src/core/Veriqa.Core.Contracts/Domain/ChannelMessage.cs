@@ -21,6 +21,17 @@ public sealed record ChannelMessage
     public required string Text { get; init; }
 
     /// <summary>
+    /// Subject of the message, where the resolved step of its template states one (a mail); null — no
+    /// subject. A channel whose message has no subject ignores it; a channel whose message cannot go
+    /// without one refuses a message that has none rather than inventing it.
+    /// </summary>
+    /// <remarks>
+    /// Optional by nature, not by omission: it describes the rendered step, and a step that names no
+    /// subject is a regular state of it.
+    /// </remarks>
+    public string? Subject { get; init; }
+
+    /// <summary>
     /// Content kind; plain text by default.
     /// </summary>
     public ChannelMessageKind Kind { get; init; } = ChannelMessageKind.PlainText;
